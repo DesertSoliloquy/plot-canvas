@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Untitled — Plot Canvas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f7d86'/%3E%3Cpath d='M9 10 L22 16 L11 23' stroke='%23fff' stroke-width='2' fill='none' stroke-dasharray='2 2.5'/%3E%3Ccircle cx='9' cy='10' r='4' fill='%23fff1a8'/%3E%3Ccircle cx='22' cy='16' r='4' fill='%23f9d3de'/%3E%3Ccircle cx='11' cy='23' r='4' fill='%23d3eed4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<!-- Board styles. Kept inline so exports (PNG/SVG/PDF) can copy them exactly. -->
+<style id="canvas-css">
+.pc-world{position:absolute;left:0;top:0;transform-origin:0 0;font-family:var(--pc-font);--pc-font:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+.pc-world.font-serif{--pc-font:Georgia,Cambria,"Times New Roman",serif}
+.pc-world.font-mono{--pc-font:"Courier Prime","Courier New",Consolas,monospace}
+.pc-world.font-hand{--pc-font:"Segoe Print","Bradley Hand","Comic Sans MS",cursive}
+#shapes,#notes{position:absolute;left:0;top:0}
+#shapes{z-index:0}#notes{z-index:2}
+#links{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:1}
+.note{position:absolute;padding:4px 8px;line-height:1.32;color:#1f1f1f;border-radius:7px;box-sizing:border-box;overflow-wrap:break-word;user-select:none;-webkit-user-select:none}
+.note.autow{width:max-content;max-width:280px}
+.note .body{position:relative;z-index:1;outline:none;min-height:1.32em;min-width:4px;white-space:pre-wrap}
+.note.shape-square{border-radius:0}
+.note.shape-pill{border-radius:999px;padding:4px 13px}
+.note.shape-cloud{padding:8px 12px}
+.note .outline{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:0}
+.note.faded{opacity:.42}
+.note.image{padding:3px}
+.note.image img{display:block;width:100%;height:auto;pointer-events:none;border-radius:3px}
+.note .caption{font-size:.9em;margin-top:3px}
+.bgshape{position:absolute;box-sizing:border-box}
+.bgshape .label{position:absolute;left:12px;top:7px;right:12px;font-size:14px;font-weight:600;color:#5b5444;outline:none;white-space:pre-wrap;min-height:1.2em}
+.link-line{fill:none;stroke:#3d3d3d;stroke-width:1.3}
+.link-line.dotted{stroke-dasharray:0.1 4.5;stroke-linecap:round;stroke-width:2}
+.link-label{font-size:11px;font-style:italic;fill:#3d3d3d;paint-order:stroke;stroke:var(--pc-bg,#fbf8f1);stroke-width:4px;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<header id="toolbar">
+  <div class="brand" title="Plot Canvas">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2f7d86"/><path d="M9 10 L22 16 L11 23" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="2 2.5"/><circle cx="9" cy="10" r="4" fill="#fff1a8"/><circle cx="22" cy="16" r="4" fill="#f9d3de"/><circle cx="11" cy="23" r="4" fill="#d3eed4"/></svg>
+    <span>Plot Canvas</span>
+  </div>
+  <div class="group">
+    <button data-cmd="new" title="Start a new, empty board">New</button>
+    <button data-cmd="open" title="Open a board from your computer (Ctrl+O)">Open</button>
+    <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
+    <button data-cmd="saveAs" title="Save to a new file (Ctrl+Shift+S)">Save as…</button>
+    <div class="dropdown">
+      <button title="Export the board">Export ▾</button>
+      <div class="dd-menu">
+        <button data-cmd="exportPdf">PDF (print, then “Save as PDF”)</button>
+        <button data-cmd="exportPng">PNG image</button>
+        <button data-cmd="exportSvg">SVG image</button>
+        <hr>
+        <button data-cmd="exportText">Plain text (.txt)</button>
+        <button data-cmd="exportMarkdown">Markdown (.md)</button>
+        <button data-cmd="exportOpml">OPML for Scrivener (.opml)</button>
+      </div>
+    </div>
+  </div>
+  <div class="group">
+    <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+  </div>
+  <div class="group">
+    <button data-cmd="addNote" title="New note in the middle of the view (N)">+ Note</button>
+    <button data-cmd="addShape" title="Background shape (around the selected notes, if any)">+ Shape</button>
+    <button data-cmd="find" title="Find (Ctrl+F)">Find</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="filename" id="fileName">Untitled</div>
+  <button data-cmd="toggleInspector" title="Show or hide the Format panel">Format</button>
+  <button data-cmd="help" title="Keyboard and mouse help">?</button>
+</header>
+
+<main>
+  <div id="viewport" tabindex="-1">
+    <div id="world" class="pc-world"><div id="shapes"></div><svg id="links" xmlns="http://www.w3.org/2000/svg"></svg><div id="notes"></div></div>
+    <div id="hint">Double-click anywhere to make a note.<br>Drag one note onto another to connect them.</div>
+    <div id="marquee" hidden></div>
+    <div id="searchbar" hidden>
+      <input id="searchInput" type="search" placeholder="Find in notes" autocomplete="off">
+      <span id="searchCount"></span>
+      <button data-cmd="searchPrev" title="Previous (Shift+Enter)">↑</button>
+      <button data-cmd="searchNext" title="Next (Enter)">↓</button>
+      <button data-cmd="searchClose" title="Close (Esc)">×</button>
+    </div>
+    <div id="modeBadge" hidden>Movement mode: arrow keys move the selection (Shift for bigger steps). Press M to leave.</div>
+    <div id="toast" hidden></div>
+  </div>
+  <aside id="inspector"></aside>
+</main>
+
+<footer id="statusbar">
+  <span id="count"></span>
+  <span class="spacer"></span>
+  <span class="zoom">
+    Zoom
+    <button data-cmd="zoomOut" title="Zoom out (Ctrl+-)">−</button>
+    <input type="range" id="zoomSlider" min="10" max="400" value="100" aria-label="Zoom">
+    <button data-cmd="zoomIn" title="Zoom in (Ctrl+=)">+</button>
+    <span id="zoomPct">100%</span>
+    <button data-cmd="zoomReset" title="Actual size (Ctrl+0)">Reset</button>
+    <button data-cmd="zoomFit" title="Fit everything (Ctrl+1)">Fit</button>
+  </span>
+</footer>
+
+<div id="ctxmenu" hidden></div>
+<div id="printArea"></div>
+<input type="file" id="fileInput" accept=".pcanvas,.json" hidden>
+
+<dialog id="helpDialog">
+  <h2>Plot Canvas: how it works</h2>
+  <div class="cols">
+    <div>
+      <h3>Notes</h3>
+      <ul>
+        <li><b>Double-click</b> the board: new note</li>
+        <li><b>Double-click</b> a note, or <b>Enter</b>: edit it</li>
+        <li><b>Esc</b> or click away: finish editing</li>
+        <li><b>Ctrl+Enter</b> while typing: new note stacked underneath</li>
+        <li><b>Ctrl+B / I / U</b> while typing: bold, italic, underline words</li>
+        <li><b>Drag</b> the right edge of a selected note: set its width</li>
+        <li><b>N</b>: new note in the middle of the view</li>
+        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board</li>
+      </ul>
+      <h3>Connecting</h3>
+      <ul>
+        <li><b>Drag a note onto another</b>: dotted connection</li>
+        <li>Hold <b>Shift</b> as you drop: arrow towards the note you drop on</li>
+        <li>Hold <b>Alt</b> as you drop: arrow pointing back</li>
+        <li>Drop again on a connected note: removes a plain connection</li>
+        <li>Drag several selected notes at once to connect them all</li>
+        <li><b>Double-click a line</b>: give it a label</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Selecting and moving</h3>
+      <ul>
+        <li><b>Shift</b> or <b>Ctrl</b>-click: add to the selection</li>
+        <li>Drag on empty board: select with a box</li>
+        <li><b>Ctrl+A</b>: select all</li>
+        <li><b>Arrow keys</b>: hop to the nearest note</li>
+        <li><b>M</b>: Movement mode, then arrow keys move notes</li>
+        <li><b>Right-click</b>: align, distribute, stack, styles, borders</li>
+        <li>Background shapes: notes inside move with them. <b>Alt</b>-click a shape to select it with its notes</li>
+      </ul>
+      <h3>Viewing</h3>
+      <ul>
+        <li><b>Mouse wheel</b>: scroll around. <b>Ctrl + wheel</b>: zoom</li>
+        <li>Hold <b>Space</b> and drag, or middle-drag: pan</li>
+        <li><b>Ctrl+0</b> actual size, <b>Ctrl+1</b> fit all</li>
+        <li><b>Ctrl+F</b>: find text in notes</li>
+      </ul>
+      <h3>Saving</h3>
+      <ul>
+        <li><b>Ctrl+S</b> saves a <code>.pcanvas</code> file anywhere on your PC</li>
+        <li>Your board is also kept in the browser between visits, so closing the tab loses nothing</li>
+      </ul>
+    </div>
+  </div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script src="js/core.js"></script>
+<script src="js/render.js"></script>
+<script src="js/commands.js"></script>
+<script src="js/interact.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/io.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

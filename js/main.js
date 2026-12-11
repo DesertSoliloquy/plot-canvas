@@ -1,0 +1,78 @@
+/* Plot Canvas: start-up and toolbar wiring. */
+(function (PC) {
+  'use strict';
+
+  PC.toggleInspector = function (force) {
+    const open = force == null ? !PC.state.inspectorOpen : force;
+    PC.state.inspectorOpen = open;
+    document.body.classList.toggle('no-inspector', !open);
+    PC.$('[data-cmd="toggleInspector"]').classList.toggle('on', open);
+  };
+
+  const commands = {
+    new: () => PC.IO.newBoard(),
+    open: () => PC.IO.open(),
+    save: () => PC.IO.save(),
+    saveAs: () => PC.IO.saveAs(),
+    exportPdf: () => PC.IO.printPdf(),
+    exportPng: () => PC.IO.exportPng(),
+    exportSvg: () => PC.IO.exportSvg(),
+    exportText: () => PC.IO.exportText(),
+    exportMarkdown: () => PC.IO.exportMarkdown(),
+    exportOpml: () => PC.IO.exportOpml(),
+    undo: () => PC.undo(),
+    redo: () => PC.redo(),
+    addNote: () => PC.newNoteInView(),
+    addShape: () => PC.addShape(),
+    find: () => PC.openSearch(),
+    searchNext: () => PC.searchStep(1),
+    searchPrev: () => PC.searchStep(-1),
+    searchClose: () => PC.closeSearch(),
+    toggleInspector: () => PC.toggleInspector(),
+    help: () => PC.$('#helpDialog').showModal(),
+    closeHelp: () => PC.$('#helpDialog').close(),
+    zoomIn: () => PC.setZoom(PC.state.zoom * 1.2),
+    zoomOut: () => PC.setZoom(PC.state.zoom / 1.2),
+    zoomReset: () => PC.zoomReset(),
+    zoomFit: () => PC.zoomFit(),
+  };
+  PC.commands = commands;
+
+  async function start() {
+    PC.$vp = PC.$('#viewport');
+    PC.$world = PC.$('#world');
+    PC.$shapes = PC.$('#shapes');
+    PC.$links = PC.$('#links');
+    PC.$notes = PC.$('#notes');
+
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cmd]');
+      if (!b) return;
+      const dd = b.closest('.dropdown');
+      if (dd) dd.classList.remove('open');
+      commands[b.dataset.cmd] && commands[b.dataset.cmd]();
+    });
+    document.querySelectorAll('.dropdown > button').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      b.parentElement.classList.toggle('open');
+    }));
+    document.addEventListener('click', () => document.querySelectorAll('.dropdown.open').forEach((d) => d.classList.remove('open')));
+
+    PC.$('#zoomSlider').addEventListener('input', (e) => PC.setZoom(+e.target.value / 100));
+    PC.$('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.IO.openFile(f); e.target.value = ''; });
+
+    PC.Inspector.init();
+    PC.initInteract();
+    PC.toggleInspector(window.innerWidth > 900);
+
+    const restored = await PC.IO.restore();
+    PC.render();
+    if (!restored) { PC.state.panX = 0; PC.state.panY = 0; }
+    PC.applyView();
+    PC.updateTitle();
+    PC.$vp.focus({ preventScroll: true });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})(window.PC);
