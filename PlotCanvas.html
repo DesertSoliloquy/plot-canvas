@@ -1,0 +1,2860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Built from index.html by tools/build-single.js. Edit the source files, not this one. -->
+<meta charset="utf-8">
+<title>Untitled — Plot Canvas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f7d86'/%3E%3Cpath d='M9 10 L22 16 L11 23' stroke='%23fff' stroke-width='2' fill='none' stroke-dasharray='2 2.5'/%3E%3Ccircle cx='9' cy='10' r='4' fill='%23fff1a8'/%3E%3Ccircle cx='22' cy='16' r='4' fill='%23f9d3de'/%3E%3Ccircle cx='11' cy='23' r='4' fill='%23d3eed4'/%3E%3C/svg%3E">
+<style>
+/* Plot Canvas: app chrome (toolbar, panel, menus). Board styles live in index.html (#canvas-css). */
+:root {
+  --accent: #2f7d86;
+  --accent-soft: #d7ecee;
+  --ink: #23272b;
+  --muted: #6b7178;
+  --line: #dcd8cf;
+  --chrome: #f2efe8;
+  --panel: #faf8f4;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; background: var(--chrome); }
+
+button {
+  font: inherit; color: inherit; background: #fff; border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+button:hover { border-color: #b9b3a6; background: #fffdf8; }
+button.on { background: var(--accent-soft); border-color: var(--accent); }
+
+/* ---------- toolbar ---------- */
+#toolbar {
+  display: flex; align-items: center; gap: 10px; padding: 6px 10px;
+  border-bottom: 1px solid var(--line); background: var(--chrome); flex: none;
+}
+.brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; margin-right: 6px; }
+.group { display: flex; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
+.spacer { flex: 1; }
+.filename { color: var(--muted); max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dropdown { position: relative; }
+.dd-menu {
+  display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; min-width: 240px;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.14);
+}
+.dropdown.open .dd-menu { display: block; }
+.dd-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; }
+.dd-menu button:hover { background: var(--accent-soft); }
+.dd-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+/* ---------- board ---------- */
+main { flex: 1; display: flex; min-height: 0; }
+#viewport {
+  position: relative; flex: 1; overflow: hidden; outline: none; cursor: default;
+  background-color: #fbf8f1;
+}
+#viewport.grid { background-image: radial-gradient(circle, rgba(0,0,0,.13) 1px, transparent 1.2px); }
+#viewport.can-pan { cursor: grab; }
+#viewport.panning { cursor: grabbing; }
+#viewport.connecting { cursor: alias; }
+#viewport.dragging .note, #viewport.dragging .bgshape { cursor: move; }
+
+.note.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note.editing { outline: 2px dashed var(--accent); outline-offset: 3px; user-select: text; -webkit-user-select: text; cursor: text; }
+.note.editing .body { user-select: text; -webkit-user-select: text; }
+.note.drop-target { outline: 3px solid #e08a2d; outline-offset: 3px; }
+.note.match { box-shadow: 0 0 0 4px rgba(255, 214, 10, .55) !important; }
+.note.match-current { box-shadow: 0 0 0 5px rgba(255, 170, 0, .8) !important; }
+.note .rz, .bgshape .rz { display: none; position: absolute; z-index: 3; }
+.note.selected:not(.editing) .rz-w {
+  display: block; right: -7px; top: 50%; width: 7px; height: 18px; margin-top: -9px;
+  border-radius: 3px; background: var(--accent); cursor: ew-resize;
+}
+.bgshape.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bgshape.selected .rz-se {
+  display: block; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px;
+  background: var(--accent); cursor: nwse-resize;
+}
+.bgshape.editing .label { outline: 1px dashed var(--accent); background: rgba(255,255,255,.6); cursor: text; }
+
+#links .link-hit { stroke: transparent; stroke-width: 12; fill: none; pointer-events: stroke; cursor: pointer; }
+#links .link-label { pointer-events: all; cursor: pointer; }
+#links .link-line.sel { stroke: var(--accent); }
+#links .link-label.sel { fill: var(--accent); }
+
+#hint {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  text-align: center; color: #9a9384; font-size: 15px; line-height: 1.7; pointer-events: none;
+}
+#marquee { position: absolute; border: 1px solid var(--accent); background: rgba(47,125,134,.08); pointer-events: none; }
+#searchbar {
+  position: absolute; top: 10px; right: 14px; display: flex; gap: 4px; align-items: center;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 5px; box-shadow: 0 4px 16px rgba(0,0,0,.1);
+}
+#searchbar input { width: 200px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; }
+#searchCount { color: var(--muted); min-width: 64px; text-align: center; }
+#modeBadge {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  background: #23272b; color: #fff; padding: 6px 14px; border-radius: 20px; pointer-events: none;
+}
+#toast {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+  background: #23272b; color: #fff; padding: 6px 14px; border-radius: 6px; pointer-events: none;
+}
+
+/* ---------- format panel ---------- */
+#inspector {
+  width: 250px; flex: none; overflow-y: auto; border-left: 1px solid var(--line);
+  background: var(--panel); padding: 4px 12px 20px;
+}
+body.no-inspector #inspector { display: none; }
+#inspector h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; }
+#inspector .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 0; }
+#inspector .row.check { justify-content: flex-start; }
+#inspector .btns { justify-content: flex-start; gap: 3px; }
+#inspector .btns button { padding: 3px 0; width: 26px; }
+#inspector .gap { width: 8px; }
+#inspector input[type=number] { width: 64px; }
+#inspector input[type=text] { width: 140px; }
+#inspector input, #inspector select { font: inherit; padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+#inspector input[type=color] { width: 34px; height: 24px; padding: 1px; }
+#inspector input[type=checkbox] { width: auto; }
+.swatches { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; }
+.sw { width: 16px; height: 16px; padding: 0; border-radius: 4px; border: 1px solid #bbb; }
+.sw.none { background: linear-gradient(135deg, #fff 45%, #d33 46%, #d33 54%, #fff 55%) !important; }
+.stylelist { display: flex; flex-direction: column; gap: 4px; }
+.styleitem { display: flex; gap: 4px; }
+.styleitem button[data-style] { flex: 1; text-align: left; padding: 4px 8px; }
+.styleitem .del { padding: 0 7px; color: var(--muted); border-color: transparent; background: none; }
+.styleitem .del:hover { color: #b33; }
+button.wide { width: 100%; margin-top: 8px; }
+.tip { color: var(--muted); line-height: 1.5; }
+
+/* ---------- status bar ---------- */
+#statusbar {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-top: 1px solid var(--line);
+  background: var(--chrome); color: var(--muted); flex: none;
+}
+#statusbar .zoom { display: flex; align-items: center; gap: 5px; }
+#statusbar button { padding: 1px 8px; }
+#zoomSlider { width: 140px; accent-color: var(--accent); }
+#zoomPct { width: 40px; text-align: right; }
+
+/* ---------- context menu ---------- */
+#ctxmenu { position: fixed; z-index: 100; }
+#ctxmenu ul {
+  list-style: none; margin: 0; padding: 4px; min-width: 220px; background: #fff;
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.16);
+}
+#ctxmenu li { position: relative; display: flex; justify-content: space-between; gap: 18px; padding: 5px 10px; border-radius: 5px; cursor: default; white-space: nowrap; }
+#ctxmenu li:hover:not(.disabled):not(.sep) { background: var(--accent-soft); }
+#ctxmenu li.disabled { color: #b5b0a6; }
+#ctxmenu li.sep { padding: 0; margin: 4px 2px; border-top: 1px solid var(--line); }
+#ctxmenu kbd { font: inherit; color: var(--muted); }
+#ctxmenu li > ul { display: none; position: absolute; left: 100%; top: -5px; }
+#ctxmenu.flip li > ul { left: auto; right: 100%; }
+#ctxmenu li.has-sub:not(.disabled):hover > ul { display: block; }
+
+/* ---------- help ---------- */
+#helpDialog { border: 1px solid var(--line); border-radius: 12px; max-width: 820px; padding: 18px 24px; }
+#helpDialog::backdrop { background: rgba(0,0,0,.25); }
+#helpDialog h2 { margin: 0 0 6px; font-size: 18px; }
+#helpDialog h3 { margin: 14px 0 4px; font-size: 13px; color: var(--accent); }
+#helpDialog ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+#helpDialog .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+#helpDialog form { text-align: right; margin-top: 14px; }
+
+/* ---------- printing (PDF) ---------- */
+#printArea { display: none; }
+@page { size: landscape; margin: 12mm; }
+@media print {
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; }
+  html, body { overflow: visible; height: auto; background: #fff; }
+}
+
+/* ---------- story tools ---------- */
+.dd-label { padding: 4px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.dd-beats { display: grid; grid-template-columns: 1fr 1fr; min-width: 360px; }
+.dd-beats button i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
+#inspector .story { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+#inspector .field { margin: 6px 0; }
+#inspector .field label { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+#inspector .field input, #inspector .field textarea { width: 100%; }
+#inspector textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; resize: vertical; background: #fff; }
+#inspector .fdel { border: 0; background: none; padding: 0 4px; color: var(--muted); }
+#inspector .fdel:hover { color: #b33; }
+#focusBadge {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+  background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 5px 6px 5px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.1);
+}
+#focusBadge button { border-radius: 14px; }
+#arcView {
+  position: absolute; inset: 0; z-index: 40; background: #fdfcf9; display: flex; flex-direction: column;
+}
+main { position: relative; }
+.arc-head { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.arc-head h2 { margin: 0; font-size: 16px; }
+.arc-help { flex: 1; color: var(--muted); }
+.arc-scroll { flex: 1; overflow: auto; }
+.arc-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); color: var(--muted); font-size: 15px; }
+#arcView .grid { stroke: #ece7dc; }
+#arcView .grid.major { stroke: #ddd5c4; }
+#arcView .axis { font-size: 11px; fill: var(--muted); text-anchor: end; }
+#arcView .axis-title { font-size: 12px; fill: var(--muted); text-anchor: middle; letter-spacing: .08em; text-transform: uppercase; }
+#arcView .act { fill: rgba(47,125,134,.05); stroke: rgba(47,125,134,.18); }
+#arcView .act2 { fill: rgba(176,64,138,.04); stroke: rgba(176,64,138,.16); }
+#arcView .act3 { fill: rgba(106,63,176,.05); stroke: rgba(106,63,176,.18); }
+#arcView .act-label { font-size: 12px; font-weight: 600; fill: var(--muted); }
+#arcView .arc-line { fill: none; stroke: #3d3d3d; stroke-width: 2.5; stroke-linecap: round; }
+#arcView .stem { stroke: #cfc8b8; stroke-dasharray: 2 3; }
+#arcView .beat { cursor: ns-resize; }
+#arcView .beat-type { font-size: 11px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: #fdfcf9; stroke-width: 4px; }
+#arcView .beat-name { font-size: 12px; fill: var(--ink); }
+
+.dd-menu.recent button { display: flex; justify-content: space-between; gap: 16px; }
+.dd-menu.recent small { color: var(--muted); }
+</style>
+<!-- Board styles. Kept inline so exports (PNG/SVG/PDF) can copy them exactly. -->
+<style id="canvas-css">
+.pc-world{position:absolute;left:0;top:0;transform-origin:0 0;font-family:var(--pc-font);--pc-font:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+.pc-world.font-serif{--pc-font:Georgia,Cambria,"Times New Roman",serif}
+.pc-world.font-mono{--pc-font:"Courier Prime","Courier New",Consolas,monospace}
+.pc-world.font-hand{--pc-font:"Segoe Print","Bradley Hand","Comic Sans MS",cursive}
+#shapes,#notes{position:absolute;left:0;top:0}
+#shapes{z-index:0}#notes{z-index:2}
+#links{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:1}
+.note{position:absolute;padding:4px 8px;line-height:1.32;color:#1f1f1f;border-radius:7px;box-sizing:border-box;overflow-wrap:break-word;user-select:none;-webkit-user-select:none}
+.note.autow{width:max-content;max-width:280px}
+.note .body{position:relative;z-index:1;outline:none;min-height:1.32em;min-width:4px;white-space:pre-wrap}
+.note.shape-square{border-radius:0}
+.note.shape-pill{border-radius:999px;padding:4px 13px}
+.note.shape-cloud{padding:8px 12px}
+.note .outline{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:0}
+.note.faded{opacity:.42}
+.note.image{padding:3px}
+.note.image img{display:block;width:100%;height:auto;pointer-events:none;border-radius:3px}
+.note .caption{font-size:.9em;margin-top:3px}
+.bgshape{position:absolute;box-sizing:border-box}
+.bgshape .label{position:absolute;left:12px;top:7px;right:12px;font-size:14px;font-weight:600;color:#5b5444;outline:none;white-space:pre-wrap;min-height:1.2em}
+.link-line{fill:none;stroke:#3d3d3d;stroke-width:1.3}
+.link-line.dotted{stroke-dasharray:0.1 4.5;stroke-linecap:round;stroke-width:2}
+.kind-wrap,.details-wrap{position:relative;z-index:1}
+.kind-tag{display:inline-block;margin:0 0 3px;padding:1px 6px;border-radius:4px;color:#fff;font-size:9.5px;font-weight:600;font-style:normal;letter-spacing:.05em;text-transform:uppercase;text-decoration:none;line-height:1.5;vertical-align:top}
+.details{margin-top:4px;padding-top:4px;border-top:1px solid rgba(0,0,0,.15);font-size:.82em;font-weight:400;font-style:normal;text-decoration:none;line-height:1.35;white-space:pre-wrap}
+.details span{font-weight:600}
+.note.kind-character.autow,.note.kind-beat.autow,.note.kind-scene.autow{min-width:110px}
+.note.unfocused,.bgshape.unfocused{opacity:.15}
+.link-line.unfocused,.link-label.unfocused{opacity:.12}
+.link-label{font-size:11px;font-style:italic;fill:#3d3d3d;paint-order:stroke;stroke:var(--pc-bg,#fbf8f1);stroke-width:4px;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<header id="toolbar">
+  <div class="brand" title="Plot Canvas">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#2f7d86"/><path d="M9 10 L22 16 L11 23" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="2 2.5"/><circle cx="9" cy="10" r="4" fill="#fff1a8"/><circle cx="22" cy="16" r="4" fill="#f9d3de"/><circle cx="11" cy="23" r="4" fill="#d3eed4"/></svg>
+    <span>Plot Canvas</span>
+  </div>
+  <div class="group">
+    <button data-cmd="new" title="Start a new, empty board">New</button>
+    <button data-cmd="open" title="Open a board from your computer (Ctrl+O)">Open</button>
+    <div class="dropdown" id="recentDrop">
+      <button title="Boards you opened or saved recently in this browser">Recent ▾</button>
+      <div class="dd-menu recent" id="recentMenu"></div>
+    </div>
+    <button data-cmd="save" title="Save (Ctrl+S)">Save</button>
+    <button data-cmd="saveAs" title="Save to a new file (Ctrl+Shift+S)">Save as…</button>
+    <div class="dropdown">
+      <button title="Export the board">Export ▾</button>
+      <div class="dd-menu">
+        <button data-cmd="exportPdf">PDF (print, then “Save as PDF”)</button>
+        <button data-cmd="exportPng">PNG image</button>
+        <button data-cmd="exportSvg">SVG image</button>
+        <hr>
+        <button data-cmd="exportText">Plain text (.txt)</button>
+        <button data-cmd="exportMarkdown">Markdown (.md)</button>
+        <button data-cmd="exportOpml">OPML for Scrivener (.opml)</button>
+        <hr>
+        <button data-cmd="exportBible">Story bible: characters, plot, scenes (.md)</button>
+      </div>
+    </div>
+  </div>
+  <div class="group">
+    <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+  </div>
+  <div class="group">
+    <button data-cmd="addNote" title="New note in the middle of the view (N)">+ Note</button>
+    <button data-cmd="addShape" title="Background shape (around the selected notes, if any)">+ Shape</button>
+    <button data-cmd="find" title="Find (Ctrl+F)">Find</button>
+  </div>
+  <div class="group">
+    <div class="dropdown">
+      <button title="Add a character, plot beat or scene">+ Story ▾</button>
+      <div class="dd-menu">
+        <button data-cmd="newCharacter">Character</button>
+        <button data-cmd="newScene">Scene</button>
+        <hr>
+        <div class="dd-label">Plot beats</div>
+        <div class="dd-beats" id="beatMenu"></div>
+      </div>
+    </div>
+    <button data-cmd="openArc" title="See your plot beats as a rising and falling story arc">Story arc</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="filename" id="fileName">Untitled</div>
+  <button data-cmd="toggleInspector" title="Show or hide the Format panel">Format</button>
+  <button data-cmd="help" title="Keyboard and mouse help">?</button>
+</header>
+
+<main>
+  <div id="viewport" tabindex="-1">
+    <div id="world" class="pc-world"><div id="shapes"></div><svg id="links" xmlns="http://www.w3.org/2000/svg"></svg><div id="notes"></div></div>
+    <div id="hint">Double-click anywhere to make a note.<br>Drag one note onto another to connect them.</div>
+    <div id="marquee" hidden></div>
+    <div id="searchbar" hidden>
+      <input id="searchInput" type="search" placeholder="Find in notes" autocomplete="off">
+      <span id="searchCount"></span>
+      <button data-cmd="searchPrev" title="Previous (Shift+Enter)">↑</button>
+      <button data-cmd="searchNext" title="Next (Enter)">↓</button>
+      <button data-cmd="searchClose" title="Close (Esc)">×</button>
+    </div>
+    <div id="modeBadge" hidden>Movement mode: arrow keys move the selection (Shift for bigger steps). Press M to leave.</div>
+    <div id="toast" hidden></div>
+    <div id="focusBadge" hidden>Showing <b id="focusName"></b> and what it connects to. <button data-cmd="clearFocus">Show everything</button></div>
+  </div>
+  <aside id="inspector"></aside>
+  <div id="arcView" hidden>
+    <div class="arc-head">
+      <h2>Story arc</h2>
+      <span class="arc-help">Beats run left to right by act, then chapter, then their place on the board. Drag a dot up or down to change its tension. Click a dot to find it on the board.</span>
+      <button data-arc-close>Back to board</button>
+    </div>
+    <div class="arc-scroll"><svg xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <p class="arc-empty">No plot beats yet. Use <b>+ Story</b> to add one, or right-click a note and choose <b>Make into &gt; Plot beat</b>.</p>
+  </div>
+</main>
+
+<footer id="statusbar">
+  <span id="count"></span>
+  <span class="spacer"></span>
+  <span class="zoom">
+    Zoom
+    <button data-cmd="zoomOut" title="Zoom out (Ctrl+-)">−</button>
+    <input type="range" id="zoomSlider" min="10" max="400" value="100" aria-label="Zoom">
+    <button data-cmd="zoomIn" title="Zoom in (Ctrl+=)">+</button>
+    <span id="zoomPct">100%</span>
+    <button data-cmd="zoomReset" title="Actual size (Ctrl+0)">Reset</button>
+    <button data-cmd="zoomFit" title="Fit everything (Ctrl+1)">Fit</button>
+  </span>
+</footer>
+
+<div id="ctxmenu" hidden></div>
+<div id="printArea"></div>
+<input type="file" id="fileInput" accept=".pcanvas,.json" hidden>
+
+<dialog id="helpDialog">
+  <h2>Plot Canvas: how it works</h2>
+  <div class="cols">
+    <div>
+      <h3>Notes</h3>
+      <ul>
+        <li><b>Double-click</b> the board: new note</li>
+        <li><b>Double-click</b> a note, or <b>Enter</b>: edit it</li>
+        <li><b>Esc</b> or click away: finish editing</li>
+        <li><b>Ctrl+Enter</b> while typing: new note stacked underneath</li>
+        <li><b>Ctrl+B / I / U</b> while typing: bold, italic, underline words</li>
+        <li><b>Drag</b> the right edge of a selected note: set its width</li>
+        <li><b>N</b>: new note in the middle of the view</li>
+        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board</li>
+      </ul>
+      <h3>Connecting</h3>
+      <ul>
+        <li><b>Drag a note onto another</b>: dotted connection</li>
+        <li>Hold <b>Shift</b> as you drop: arrow towards the note you drop on</li>
+        <li>Hold <b>Alt</b> as you drop: arrow pointing back</li>
+        <li>Drop again on a connected note: removes a plain connection</li>
+        <li>Drag several selected notes at once to connect them all</li>
+        <li><b>Double-click a line</b>: give it a label</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Selecting and moving</h3>
+      <ul>
+        <li><b>Shift</b> or <b>Ctrl</b>-click: add to the selection</li>
+        <li>Drag on empty board: select with a box</li>
+        <li><b>Ctrl+A</b>: select all</li>
+        <li><b>Arrow keys</b>: hop to the nearest note</li>
+        <li><b>M</b>: Movement mode, then arrow keys move notes</li>
+        <li><b>Right-click</b>: align, distribute, stack, styles, borders</li>
+        <li>Background shapes: notes inside move with them. <b>Alt</b>-click a shape to select it with its notes</li>
+      </ul>
+      <h3>Story tools</h3>
+      <ul>
+        <li><b>+ Story</b>: new character, scene or plot beat. Or right-click a note: <b>Make into</b></li>
+        <li>The Format panel's <b>Story</b> section holds the details. <b>+ Add a field</b> adds your own</li>
+        <li>Select a connection to give it a label and details, such as the method or motive</li>
+        <li>Right-click a note: <b>Focus on its connections</b> fades everything else</li>
+        <li><b>Story arc</b>: your beats plotted by tension</li>
+      </ul>
+      <h3>Viewing</h3>
+      <ul>
+        <li><b>Mouse wheel</b>: scroll around. <b>Ctrl + wheel</b>: zoom</li>
+        <li>Hold <b>Space</b> and drag, or middle-drag: pan</li>
+        <li><b>Ctrl+0</b> actual size, <b>Ctrl+1</b> fit all</li>
+        <li><b>Ctrl+F</b>: find text in notes</li>
+      </ul>
+      <h3>Saving</h3>
+      <ul>
+        <li><b>Ctrl+S</b> saves a <code>.pcanvas</code> file anywhere on your PC</li>
+        <li>Your board is also kept in the browser between visits, so closing the tab loses nothing</li>
+      </ul>
+    </div>
+  </div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script>
+/* Plot Canvas: shared helpers, document model, undo history. */
+window.PC = window.PC || {};
+(function (PC) {
+  'use strict';
+
+  // ---------- helpers ----------
+  PC.uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  PC.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  PC.esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  PC.$ = (sel, root) => (root || document).querySelector(sel);
+
+  const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P']);
+  /** Keep only simple inline formatting from note HTML. */
+  PC.sanitize = function (html) {
+    const t = document.createElement('template');
+    t.innerHTML = html || '';
+    const walk = (node) => {
+      for (const ch of [...node.childNodes]) {
+        if (ch.nodeType === 3) continue;
+        if (ch.nodeType !== 1) { ch.remove(); continue; }
+        walk(ch);
+        if (!ALLOWED.has(ch.tagName)) ch.replaceWith(...ch.childNodes);
+        else for (const a of [...ch.attributes]) ch.removeAttribute(a.name);
+      }
+    };
+    walk(t.content);
+    const d = document.createElement('div');
+    d.appendChild(t.content);
+    return d.innerHTML;
+  };
+
+  /** Note HTML to plain text, keeping line breaks. */
+  PC.htmlToText = function (html) {
+    const t = document.createElement('template');
+    t.innerHTML = html || '';
+    let out = '';
+    const walk = (n) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) out += c.nodeValue;
+        else if (c.nodeType === 1) {
+          if (c.tagName === 'BR') { out += '\n'; continue; }
+          const block = c.tagName === 'DIV' || c.tagName === 'P';
+          if (block && out && !out.endsWith('\n')) out += '\n';
+          walk(c);
+          if (block && !out.endsWith('\n')) out += '\n';
+        }
+      }
+    };
+    walk(t.content);
+    return out.replace(/\n+$/, '');
+  };
+  PC.textToHtml = (s) => PC.esc(s).replace(/\r?\n/g, '<br>');
+
+  // ---------- document model ----------
+  PC.DEFAULT_STYLE = {
+    fontSize: 13, bold: false, italic: false, underline: false, strike: false,
+    align: 'left', color: '#1f1f1f', fill: '', faded: false,
+    borderColor: '#4a4a4a', borderWidth: 0, borderShape: 'rounded', shadow: false,
+  };
+  PC.styleOf = (n) => Object.assign({}, PC.DEFAULT_STYLE, n.style || {});
+
+  PC.defaultStyles = () => [
+    { id: 'st-title', name: 'Title', style: { fontSize: 26, borderWidth: 1, borderShape: 'square', borderColor: '#222222' } },
+    { id: 'st-heading', name: 'Heading', style: { fontSize: 16, bold: true } },
+    { id: 'st-red', name: 'Red text', style: { color: '#c0392b' } },
+    { id: 'st-sticky', name: 'Sticky note', style: { fill: '#fff1a8', borderWidth: 1, borderColor: '#b8941f', borderShape: 'cloud' } },
+    { id: 'st-green', name: 'Green bubble', style: { fill: '#d3eed4', borderWidth: 1, borderColor: '#5a9a5e', borderShape: 'pill' } },
+    { id: 'st-pink', name: 'Pink bubble', style: { fill: '#f9d3de', borderWidth: 1, borderColor: '#c0577a', borderShape: 'pill' } },
+    { id: 'st-blue', name: 'Blue box', style: { fill: '#d8e7f7', borderWidth: 1, borderColor: '#4a78a8', borderShape: 'rounded' } },
+  ];
+
+  PC.newDoc = () => ({
+    format: 'plot-canvas', version: 1,
+    settings: { background: '#fbf8f1', font: 'sans', snap: false },
+    notes: [], shapes: [], links: [], styles: PC.defaultStyles(),
+    customFields: {},
+  });
+
+  /** Fill in anything missing from a loaded file. */
+  PC.normalizeDoc = function (d) {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.notes)) throw new Error('This is not a Plot Canvas board.');
+    const base = PC.newDoc();
+    d.settings = Object.assign(base.settings, d.settings || {});
+    d.shapes = Array.isArray(d.shapes) ? d.shapes : [];
+    d.links = Array.isArray(d.links) ? d.links : [];
+    d.styles = Array.isArray(d.styles) ? d.styles : base.styles;
+    d.customFields = d.customFields && typeof d.customFields === 'object' ? d.customFields : {};
+    d.format = 'plot-canvas';
+    d.version = 1;
+    for (const n of d.notes) { n.style = n.style || {}; if (n.html == null) n.html = ''; }
+    const ids = new Set(d.notes.map((n) => n.id));
+    d.links = d.links.filter((l) => ids.has(l.a) && ids.has(l.b));
+    return d;
+  };
+
+  PC.state = {
+    doc: PC.newDoc(),
+    sel: new Set(),       // selected note and shape ids
+    selLinks: new Set(),  // selected connection ids
+    editing: null,        // id of the note/shape being edited
+    zoom: 1, panX: 0, panY: 0,
+    fileHandle: null, fileStamp: 0, fileName: 'Untitled', dirty: false,
+    moveMode: false, dropTarget: null, focus: null,
+    search: { q: '', hits: [], i: -1 },
+    inspectorOpen: true,
+  };
+
+  PC.getNote = (id) => PC.state.doc.notes.find((n) => n.id === id);
+  PC.getShape = (id) => PC.state.doc.shapes.find((s) => s.id === id);
+  PC.getItem = (id) => PC.getNote(id) || PC.getShape(id);
+  PC.getLink = (id) => PC.state.doc.links.find((l) => l.id === id);
+  PC.selectedNotes = () => PC.state.doc.notes.filter((n) => PC.state.sel.has(n.id));
+  PC.selectedShapes = () => PC.state.doc.shapes.filter((s) => PC.state.sel.has(s.id));
+  PC.selectedLinks = () => PC.state.doc.links.filter((l) => PC.state.selLinks.has(l.id));
+
+  // ---------- undo ----------
+  const undoStack = [];
+  const redoStack = [];
+  const LIMIT = 150;
+  PC.snapshot = () => JSON.stringify(PC.state.doc);
+  PC.pushUndo = function (snap) {
+    if (snap === PC.snapshot()) return;
+    undoStack.push(snap);
+    if (undoStack.length > LIMIT) undoStack.shift();
+    redoStack.length = 0;
+  };
+  /** Run a mutation as one undoable step, then redraw and autosave. */
+  PC.change = function (fn) {
+    const snap = PC.snapshot();
+    fn();
+    PC.pushUndo(snap);
+    PC.afterChange();
+  };
+  PC.afterChange = function () {
+    PC.state.dirty = true;
+    PC.render();
+    PC.updateTitle && PC.updateTitle();
+    PC.scheduleAutosave && PC.scheduleAutosave();
+  };
+  function restore(json) {
+    PC.state.doc = PC.normalizeDoc(JSON.parse(json));
+    const st = PC.state;
+    st.sel = new Set([...st.sel].filter((id) => PC.getItem(id)));
+    st.selLinks = new Set([...st.selLinks].filter((id) => PC.getLink(id)));
+    PC.afterChange();
+  }
+  PC.undo = function () {
+    if (PC.state.editing) PC.endEdit();
+    if (!undoStack.length) return;
+    redoStack.push(PC.snapshot());
+    restore(undoStack.pop());
+  };
+  PC.redo = function () {
+    if (PC.state.editing) PC.endEdit();
+    if (!redoStack.length) return;
+    undoStack.push(PC.snapshot());
+    restore(redoStack.pop());
+  };
+  PC.clearHistory = () => { undoStack.length = 0; redoStack.length = 0; };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: drawing the board from the document model. */
+(function (PC) {
+  'use strict';
+
+  const STACK_GAP = 3;
+  const noteEls = new Map();
+  const shapeEls = new Map();
+  PC.rects = {}; // id -> {x,y,w,h} in board units
+
+  PC.noteEl = (id) => noteEls.get(id);
+  PC.shapeEl = (id) => shapeEls.get(id);
+
+  // ---------- notes ----------
+  function makeNote(n) {
+    const el = document.createElement('div');
+    el.dataset.id = n.id;
+    el._tag = document.createElement('div');
+    el._tag.className = 'kind-wrap';
+    el.appendChild(el._tag);
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.spellcheck = true;
+    el.appendChild(body);
+    el._body = body;
+    el._details = document.createElement('div');
+    el._details.className = 'details-wrap';
+    el.appendChild(el._details);
+    const rz = document.createElement('div');
+    rz.className = 'rz rz-w';
+    rz.title = 'Drag to set width (double-click to fit text)';
+    el.appendChild(rz);
+    return el;
+  }
+
+  let focus = null;
+  function updateNote(el, n) {
+    const st = PC.state;
+    const s = PC.styleOf(n);
+    const cls = ['note', 'shape-' + s.borderShape];
+    if (!n.w) cls.push('autow');
+    if (n.img) cls.push('image');
+    if (s.faded) cls.push('faded');
+    if (st.sel.has(n.id)) cls.push('selected');
+    if (st.editing === n.id) cls.push('editing');
+    if (st.dropTarget === n.id) cls.push('drop-target');
+    if (st.search.hits.includes(n.id)) cls.push('match');
+    if (st.search.hits[st.search.i] === n.id) cls.push('match-current');
+    if (n.stack) cls.push('stacked');
+    if (n.kind) cls.push('kind-' + n.kind);
+    if (focus && !focus.has(n.id)) cls.push('unfocused');
+    el.className = cls.join(' ');
+    el.style.left = n.x + 'px';
+    el.style.top = n.y + 'px';
+    el.style.width = n.w ? n.w + 'px' : '';
+    el.style.fontSize = s.fontSize + 'px';
+    el.style.fontWeight = s.bold ? '700' : '';
+    el.style.fontStyle = s.italic ? 'italic' : '';
+    el.style.textDecoration = [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ');
+    el.style.textAlign = s.align;
+    el.style.color = s.color;
+    el.style.minHeight = s.minHeight ? s.minHeight + 'px' : '';
+    const cloud = s.borderShape === 'cloud';
+    if (cloud) {
+      el.style.background = 'transparent';
+      el.style.border = '';
+      el.style.boxShadow = '';
+      el.style.filter = s.shadow ? 'drop-shadow(2px 3px 3px rgba(0,0,0,.25))' : '';
+    } else {
+      el.style.background = s.fill || 'transparent';
+      el.style.border = s.borderWidth ? `${s.borderWidth}px ${s.borderShape === 'dashed' ? 'dashed' : 'solid'} ${s.borderColor}` : '';
+      el.style.boxShadow = s.shadow ? '2px 3px 6px rgba(0,0,0,.25)' : '';
+      el.style.filter = '';
+      const old = el.querySelector('svg.outline');
+      if (old) old.remove();
+    }
+    const dec = PC.Story ? PC.Story.decor(n) : { tag: '', details: '' };
+    if (el._tag._html !== dec.tag) { el._tag.innerHTML = dec.tag; el._tag._html = dec.tag; }
+    if (el._details._html !== dec.details) { el._details.innerHTML = dec.details; el._details._html = dec.details; }
+    const body = el._body;
+    const html = n.img ? `<img src="${n.img}" alt="" draggable="false">` + (n.html ? `<div class="caption">${n.html}</div>` : '') : n.html;
+    if (st.editing !== n.id && el._html !== html) {
+      body.innerHTML = html;
+      el._html = html;
+    }
+  }
+
+  function cloudPath(w, h) {
+    const b = 5;
+    const nx = Math.max(2, Math.round(w / 16)), ny = Math.max(1, Math.round(h / 16));
+    const sx = w / nx, sy = h / ny;
+    let d = 'M0,0';
+    for (let i = 0; i < nx; i++) d += ` q${sx / 2},${-b * 1.6} ${sx},0`;
+    for (let i = 0; i < ny; i++) d += ` q${b * 1.6},${sy / 2} 0,${sy}`;
+    for (let i = 0; i < nx; i++) d += ` q${-sx / 2},${b * 1.6} ${-sx},0`;
+    for (let i = 0; i < ny; i++) d += ` q${-b * 1.6},${-sy / 2} 0,${-sy}`;
+    return d + 'Z';
+  }
+
+  function drawCloud(el, n, w, h) {
+    const s = PC.styleOf(n);
+    let svg = el.querySelector('svg.outline');
+    if (!svg) {
+      svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'outline');
+      svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+      el.insertBefore(svg, el.firstChild);
+    }
+    svg.setAttribute('width', w);
+    svg.setAttribute('height', h);
+    const p = svg.firstChild;
+    p.setAttribute('d', cloudPath(w, h));
+    p.setAttribute('fill', s.fill || 'none');
+    p.setAttribute('stroke', s.borderWidth ? s.borderColor : 'none');
+    p.setAttribute('stroke-width', s.borderWidth || 0);
+  }
+
+  // ---------- background shapes ----------
+  function makeShape(s) {
+    const el = document.createElement('div');
+    el.dataset.id = s.id;
+    const label = document.createElement('div');
+    label.className = 'label';
+    el.appendChild(label);
+    const rz = document.createElement('div');
+    rz.className = 'rz rz-se';
+    rz.title = 'Drag to resize';
+    el.appendChild(rz);
+    return el;
+  }
+  function updateShape(el, s) {
+    const st = PC.state;
+    el.className = 'bgshape' + (st.sel.has(s.id) ? ' selected' : '') + (st.editing === s.id ? ' editing' : '') + (s.magnetic === false ? '' : ' magnetic');
+    Object.assign(el.style, {
+      left: s.x + 'px', top: s.y + 'px', width: s.w + 'px', height: s.h + 'px',
+      background: s.fill || 'transparent',
+      border: s.borderWidth ? `${s.borderWidth}px solid ${s.borderColor || '#999'}` : '1px dashed transparent',
+      borderRadius: (s.radius == null ? 10 : s.radius) + 'px',
+    });
+    const label = el.firstChild;
+    if (st.editing !== s.id && label.textContent !== (s.label || '')) label.textContent = s.label || '';
+  }
+
+  function sync(container, map, items, make, update) {
+    const seen = new Set();
+    items.forEach((it, i) => {
+      let el = map.get(it.id);
+      if (!el) { el = make(it); map.set(it.id, el); container.appendChild(el); }
+      update(el, it);
+      el.style.zIndex = i + 1;
+      seen.add(it.id);
+    });
+    for (const [id, el] of map) if (!seen.has(id)) { el.remove(); map.delete(id); }
+  }
+
+  // ---------- layout pass: measure, stacks, clouds, links ----------
+  function measure() {
+    PC.rects = {};
+    for (const n of PC.state.doc.notes) {
+      const el = noteEls.get(n.id);
+      PC.rects[n.id] = { x: n.x, y: n.y, w: el.offsetWidth, h: el.offsetHeight };
+    }
+    for (const s of PC.state.doc.shapes) PC.rects[s.id] = { x: s.x, y: s.y, w: s.w, h: s.h };
+  }
+
+  function reflowStacks() {
+    const groups = {};
+    for (const n of PC.state.doc.notes) if (n.stack) (groups[n.stack] = groups[n.stack] || []).push(n);
+    for (const g of Object.values(groups)) {
+      if (g.length < 2) { delete g[0].stack; continue; }
+      g.sort((a, b) => a.y - b.y || a.x - b.x);
+      const x0 = g[0].x;
+      let y = g[0].y + PC.rects[g[0].id].h + STACK_GAP;
+      for (let i = 1; i < g.length; i++) {
+        const n = g[i];
+        if (n.x !== x0 || n.y !== y) {
+          n.x = x0; n.y = y;
+          const el = noteEls.get(n.id);
+          el.style.left = n.x + 'px';
+          el.style.top = n.y + 'px';
+          PC.rects[n.id].x = n.x; PC.rects[n.id].y = n.y;
+        }
+        y += PC.rects[n.id].h + STACK_GAP;
+      }
+    }
+  }
+
+  function clip(r, tx, ty) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return { x: cx, y: cy };
+    const sx = dx ? (r.w / 2 + 4) / Math.abs(dx) : Infinity;
+    const sy = dy ? (r.h / 2 + 4) / Math.abs(dy) : Infinity;
+    const s = Math.min(sx, sy);
+    return { x: cx + dx * s, y: cy + dy * s };
+  }
+
+  PC.linkMarkup = function (forExport) {
+    const st = PC.state;
+    let out = `<defs>
+      <marker id="pc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d3d3d"/></marker>
+      <marker id="pc-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#2f7d86"/></marker>
+    </defs>`;
+    for (const l of st.doc.links) {
+      const ra = PC.rects[l.a], rb = PC.rects[l.b];
+      if (!ra || !rb) continue;
+      const ca = { x: ra.x + ra.w / 2, y: ra.y + ra.h / 2 }, cb = { x: rb.x + rb.w / 2, y: rb.y + rb.h / 2 };
+      const p1 = clip(ra, cb.x, cb.y), p2 = clip(rb, ca.x, ca.y);
+      const sel = !forExport && st.selLinks.has(l.id);
+      const dim = !forExport && st.focus && l.a !== st.focus && l.b !== st.focus && PC.getNote(st.focus);
+      const arrow = l.arrow || 'none';
+      const dotted = (l.line || (arrow === 'none' ? 'dotted' : 'solid')) === 'dotted';
+      const m = sel ? 'pc-arrow-sel' : 'pc-arrow';
+      const ms = arrow === 'start' || arrow === 'both' ? ` marker-start="url(#${m})"` : '';
+      const me = arrow === 'end' || arrow === 'both' ? ` marker-end="url(#${m})"` : '';
+      const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} L${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+      out += `<path class="link-line${dotted ? ' dotted' : ''}${sel ? ' sel' : ''}${dim ? ' unfocused' : ''}" d="${d}"${ms}${me}/>`;
+      if (!forExport) out += `<path class="link-hit" data-link="${l.id}" d="${d}">${l.notes ? `<title>${PC.esc(l.notes)}</title>` : ''}</path>`;
+      const text = (l.label || '') + (l.notes ? ' ✎' : '');
+      if (text) {
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+        if (ang > 90) ang -= 180; else if (ang < -90) ang += 180;
+        out += `<text class="link-label${sel ? ' sel' : ''}${dim ? ' unfocused' : ''}" ${forExport ? '' : `data-link="${l.id}" `}x="${mx.toFixed(1)}" y="${my.toFixed(1)}" dy="-5" text-anchor="middle" transform="rotate(${ang.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})">${PC.esc(text.trim())}</text>`;
+      }
+    }
+    return out;
+  };
+
+  /** Re-measure and redraw lines without touching note content (used while typing or dragging). */
+  PC.layout = function () {
+    measure();
+    reflowStacks();
+    for (const n of PC.state.doc.notes) {
+      if (PC.styleOf(n).borderShape === 'cloud') {
+        const r = PC.rects[n.id];
+        drawCloud(noteEls.get(n.id), n, r.w, r.h);
+      }
+    }
+    PC.$links.innerHTML = PC.linkMarkup(false);
+  };
+
+  PC.applyView = function () {
+    const st = PC.state;
+    PC.$world.style.transform = `translate(${st.panX}px, ${st.panY}px) scale(${st.zoom})`;
+    const pct = Math.round(st.zoom * 100);
+    PC.$('#zoomPct').textContent = pct + '%';
+    PC.$('#zoomSlider').value = pct;
+    // dot grid follows the board
+    const g = 20 * st.zoom;
+    PC.$vp.style.backgroundSize = `${g}px ${g}px`;
+    PC.$vp.style.backgroundPosition = `${st.panX}px ${st.panY}px`;
+  };
+
+  PC.render = function () {
+    const st = PC.state, doc = st.doc;
+    const set = doc.settings;
+    PC.$vp.style.backgroundColor = set.background;
+    PC.$vp.classList.toggle('grid', !!set.snap);
+    PC.$world.className = 'pc-world font-' + (set.font || 'sans');
+    PC.$world.style.setProperty('--pc-bg', set.background);
+    sync(PC.$shapes, shapeEls, doc.shapes, makeShape, updateShape);
+    focus = PC.Story ? PC.Story.focusSet() : null;
+    PC.$('#focusBadge').hidden = !focus;
+    if (focus) PC.$('#focusName').textContent = PC.Story.title(PC.getNote(st.focus));
+    sync(PC.$notes, noteEls, doc.notes, makeNote, updateNote);
+    PC.layout();
+    PC.applyView();
+    const nNotes = doc.notes.length, nSel = st.sel.size + st.selLinks.size;
+    PC.$('#count').textContent = `${nNotes} note${nNotes === 1 ? '' : 's'}` + (doc.links.length ? `, ${doc.links.length} connection${doc.links.length === 1 ? '' : 's'}` : '') + (nSel ? ` (${nSel} selected)` : '');
+    PC.$('#hint').hidden = nNotes > 0 || doc.shapes.length > 0;
+    PC.$('#modeBadge').hidden = !st.moveMode;
+    if (PC.Inspector) PC.Inspector.sync();
+    if (PC.Story && !PC.$('#arcView').hidden) PC.Story.drawArc();
+  };
+
+  /** Bounding box of everything on the board, in board units. */
+  PC.bounds = function (ids) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    const all = ids || [...PC.state.doc.notes.map((n) => n.id), ...PC.state.doc.shapes.map((s) => s.id)];
+    for (const id of all) {
+      const r = PC.rects[id];
+      if (!r) continue;
+      x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y);
+      x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h);
+    }
+    if (x1 === Infinity) return null;
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: actions on notes, shapes and connections. */
+(function (PC) {
+  'use strict';
+  const st = () => PC.state;
+  const doc = () => PC.state.doc;
+  const STACK_GAP = 3;
+
+  // ---------- creating ----------
+  PC.addNote = function (x, y, opts) {
+    opts = opts || {};
+    const n = { id: PC.uid(), x: Math.round(x), y: Math.round(y), html: opts.html || '', style: Object.assign({}, opts.style || {}) };
+    if (opts.w) n.w = opts.w;
+    if (opts.img) n.img = opts.img;
+    if (opts.stack) n.stack = opts.stack;
+    if (opts.after) {
+      const i = doc().notes.indexOf(opts.after);
+      doc().notes.splice(i + 1, 0, n);
+    } else doc().notes.push(n);
+    return n;
+  };
+
+  /** Create a note where the user double-clicked and start typing in it. */
+  PC.createNoteAt = function (x, y) {
+    if (st().editing) PC.endEdit();
+    const snap = PC.snapshot();
+    const s = doc().settings.snap;
+    const n = PC.addNote(s ? Math.round(x / 10) * 10 : x - 8, s ? Math.round(y / 10) * 10 : y - 10);
+    st().sel = new Set([n.id]);
+    st().selLinks.clear();
+    PC.render();
+    PC.startEdit(n.id, { snap, isNew: true });
+    return n;
+  };
+
+  PC.newNoteInView = function () {
+    const r = PC.$vp.getBoundingClientRect();
+    const p = PC.toWorld(r.left + r.width / 2 + (Math.random() * 60 - 30), r.top + r.height / 2 + (Math.random() * 60 - 30));
+    PC.createNoteAt(p.x, p.y);
+  };
+
+  PC.addShape = function () {
+    PC.change(() => {
+      const sel = [...st().sel];
+      let b = sel.length ? PC.bounds(sel) : null;
+      if (b) b = { x: b.x - 24, y: b.y - 36, w: b.w + 48, h: b.h + 60 };
+      else {
+        const r = PC.$vp.getBoundingClientRect();
+        const c = PC.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+        b = { x: c.x - 160, y: c.y - 100, w: 320, h: 200 };
+      }
+      const s = { id: PC.uid(), x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), label: '', fill: '#f3ead2', borderColor: '#c9b98e', borderWidth: 1, radius: 10, magnetic: true };
+      doc().shapes.push(s);
+      st().sel = new Set([s.id]);
+      st().selLinks.clear();
+    });
+  };
+
+  // ---------- editing text ----------
+  let editInfo = null;
+  PC.startEdit = function (id, opts) {
+    opts = opts || {};
+    const it = PC.getItem(id);
+    if (!it || it.img) return;
+    if (st().editing && st().editing !== id) PC.endEdit();
+    st().editing = id;
+    st().sel = new Set([id]);
+    st().selLinks.clear();
+    PC.render();
+    const isShape = !!PC.getShape(id);
+    const el = isShape ? PC.shapeEl(id) : PC.noteEl(id);
+    const body = isShape ? el.querySelector('.label') : el.querySelector('.body');
+    editInfo = { id, snap: opts.snap || PC.snapshot(), isNew: !!opts.isNew, body, isShape };
+    body.contentEditable = 'true';
+    body.focus();
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    if (!opts.selectAll) range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+
+  /** Called on every keystroke while editing. */
+  PC.onEditInput = function () {
+    if (!editInfo) return;
+    const it = PC.getItem(editInfo.id);
+    if (!it) return;
+    if (editInfo.isShape) it.label = editInfo.body.textContent;
+    else { it.html = editInfo.body.innerHTML; PC.noteEl(it.id)._html = it.html; }
+    PC.layout();
+  };
+
+  PC.endEdit = function () {
+    if (!editInfo) { st().editing = null; return; }
+    const { id, snap, body, isShape } = editInfo;
+    editInfo = null;
+    st().editing = null;
+    body.contentEditable = 'false';
+    body.blur();
+    const it = PC.getItem(id);
+    if (it) {
+      if (isShape) it.label = body.textContent.trim();
+      else {
+        it.html = PC.sanitize(body.innerHTML).replace(/(<br>|<div><br><\/div>)+$/, '');
+        if (!PC.htmlToText(it.html).trim()) {
+          PC.removeItems([id]);
+          st().sel.delete(id);
+        }
+        const el = PC.noteEl(id);
+        if (el) el._html = null;
+      }
+    }
+    PC.pushUndo(snap);
+    if (snap !== PC.snapshot()) PC.afterChange();
+    else PC.render();
+  };
+
+  /** Ctrl+Enter while typing: add a new note directly beneath, stacked. */
+  PC.stackNewNote = function () {
+    const id = st().editing;
+    const n = PC.getNote(id);
+    if (!n) return;
+    const hasText = PC.htmlToText(editInfo.body.innerHTML).trim();
+    if (!hasText) return;
+    PC.endEdit();
+    const snap = PC.snapshot();
+    const cur = PC.getNote(id);
+    const r = PC.rects[id];
+    if (!cur.stack) cur.stack = PC.uid();
+    const nn = PC.addNote(cur.x, cur.y + r.h + STACK_GAP, { style: cur.style, w: cur.w || undefined, stack: cur.stack, after: cur });
+    // push the rest of the stack down
+    for (const m of doc().notes) if (m !== nn && m.stack === cur.stack && m.y > cur.y) m.y += 1000;
+    PC.render();
+    PC.startEdit(nn.id, { snap, isNew: true });
+  };
+
+  // ---------- removing ----------
+  PC.removeItems = function (ids) {
+    const del = new Set(ids);
+    doc().notes = doc().notes.filter((n) => !del.has(n.id));
+    doc().shapes = doc().shapes.filter((s) => !del.has(s.id));
+    doc().links = doc().links.filter((l) => !del.has(l.id) && !del.has(l.a) && !del.has(l.b));
+  };
+  PC.deleteSelection = function () {
+    const ids = [...st().sel, ...st().selLinks];
+    if (!ids.length) return;
+    PC.change(() => {
+      PC.removeItems(ids);
+      st().sel.clear();
+      st().selLinks.clear();
+    });
+  };
+
+  // ---------- connections ----------
+  PC.findLink = (a, b) => doc().links.find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+  /** Connect a to b. arrow: 'none' | 'end' (a→b) | 'start' (b→a) | 'both'. Plain drop on an existing plain link removes it. */
+  PC.connect = function (a, b, arrow) {
+    if (a === b) return;
+    const ex = PC.findLink(a, b);
+    if (ex) {
+      let want = arrow;
+      if (ex.a !== a && (arrow === 'end' || arrow === 'start')) want = arrow === 'end' ? 'start' : 'end';
+      if ((ex.arrow || 'none') === want) doc().links = doc().links.filter((l) => l !== ex);
+      else ex.arrow = want;
+    } else doc().links.push({ id: PC.uid(), a, b, arrow: arrow || 'none', label: '' });
+  };
+  PC.connectAll = function (arrow) {
+    const ns = PC.selectedNotes();
+    PC.change(() => {
+      for (let i = 0; i < ns.length; i++)
+        for (let j = i + 1; j < ns.length; j++)
+          if (!PC.findLink(ns[i].id, ns[j].id)) doc().links.push({ id: PC.uid(), a: ns[i].id, b: ns[j].id, arrow: arrow || 'none', label: '' });
+    });
+  };
+  PC.connectChain = function () {
+    const ns = PC.selectedNotes().sort((a, b) => a.y - b.y || a.x - b.x);
+    PC.change(() => {
+      for (let i = 0; i + 1 < ns.length; i++) {
+        const ex = PC.findLink(ns[i].id, ns[i + 1].id);
+        if (ex) { ex.a = ns[i].id; ex.b = ns[i + 1].id; ex.arrow = 'end'; }
+        else doc().links.push({ id: PC.uid(), a: ns[i].id, b: ns[i + 1].id, arrow: 'end', label: '' });
+      }
+    });
+  };
+  PC.disconnectSelection = function () {
+    const ids = st().sel;
+    PC.change(() => {
+      doc().links = doc().links.filter((l) => !st().selLinks.has(l.id) && !(ids.has(l.a) && ids.has(l.b)));
+      st().selLinks.clear();
+    });
+  };
+  PC.setLinkProps = function (props) {
+    PC.change(() => { for (const l of PC.selectedLinks()) Object.assign(l, props); });
+  };
+  PC.editLinkLabel = function (id) {
+    const l = PC.getLink(id);
+    if (!l) return;
+    st().sel.clear();
+    st().selLinks = new Set([id]);
+    PC.render();
+    PC.Inspector && PC.Inspector.focusLinkLabel();
+  };
+
+  // ---------- styles ----------
+  PC.applyStyle = function (props) {
+    PC.change(() => { for (const n of PC.selectedNotes()) n.style = Object.assign({}, n.style, props); });
+  };
+  PC.applyNamedStyle = function (sid) {
+    const s = doc().styles.find((x) => x.id === sid);
+    if (!s) return;
+    PC.change(() => { for (const n of PC.selectedNotes()) n.style = Object.assign({}, s.style); });
+  };
+  PC.saveStyleFromSelection = function (name) {
+    const n = PC.selectedNotes()[0];
+    if (!n || !name) return;
+    PC.change(() => doc().styles.push({ id: PC.uid(), name, style: Object.assign({}, n.style) }));
+  };
+  PC.setShapeProps = function (props) {
+    PC.change(() => { for (const s of PC.selectedShapes()) Object.assign(s, props); });
+  };
+
+  // ---------- arranging ----------
+  const R = (n) => PC.rects[n.id];
+  PC.align = function (how) {
+    const ns = PC.selectedNotes();
+    if (ns.length < 2) return;
+    PC.change(() => {
+      const b = PC.bounds(ns.map((n) => n.id));
+      for (const n of ns) {
+        const r = R(n);
+        if (how === 'left') n.x = b.x;
+        if (how === 'right') n.x = Math.round(b.x + b.w - r.w);
+        if (how === 'center') n.x = Math.round(b.x + b.w / 2 - r.w / 2);
+        if (how === 'top') n.y = b.y;
+        if (how === 'bottom') n.y = Math.round(b.y + b.h - r.h);
+        if (how === 'middle') n.y = Math.round(b.y + b.h / 2 - r.h / 2);
+        delete n.stack;
+      }
+    });
+  };
+  PC.distribute = function (axis) {
+    const ns = PC.selectedNotes();
+    if (ns.length < 3) return;
+    PC.change(() => {
+      const k = axis === 'h' ? 'x' : 'y', dim = axis === 'h' ? 'w' : 'h';
+      ns.sort((a, b) => a[k] - b[k]);
+      const total = ns.reduce((s, n) => s + R(n)[dim], 0);
+      const first = ns[0], last = ns[ns.length - 1];
+      const span = last[k] + R(last)[dim] - first[k];
+      const gap = (span - total) / (ns.length - 1);
+      let pos = first[k];
+      for (const n of ns) { n[k] = Math.round(pos); pos += R(n)[dim] + gap; delete n.stack; }
+    });
+  };
+  PC.sameWidth = function () {
+    const ns = PC.selectedNotes();
+    if (ns.length < 2) return;
+    const w = Math.max(...ns.map((n) => R(n).w));
+    PC.change(() => ns.forEach((n) => { n.w = w; }));
+  };
+  PC.sameHeight = function () {
+    // Notes grow with their text, so "same height" pads shorter notes with a minimum height.
+    const ns = PC.selectedNotes();
+    if (ns.length < 2) return;
+    const h = Math.max(...ns.map((n) => R(n).h));
+    PC.change(() => ns.forEach((n) => { n.style = Object.assign({}, n.style, { minHeight: h }); }));
+  };
+  PC.autoFit = function () {
+    PC.change(() => PC.selectedNotes().forEach((n) => { delete n.w; if (n.style) delete n.style.minHeight; }));
+  };
+  PC.stackSelection = function () {
+    const ns = PC.selectedNotes().sort((a, b) => a.y - b.y || a.x - b.x);
+    if (ns.length < 2) return;
+    PC.change(() => {
+      const id = PC.uid();
+      const w = Math.max(...ns.map((n) => R(n).w));
+      let y = ns[0].y;
+      for (const n of ns) { n.x = ns[0].x; n.y = y; n.w = w; n.stack = id; y += R(n).h + STACK_GAP; }
+    });
+  };
+  PC.unstackSelection = function () {
+    PC.change(() => PC.selectedNotes().forEach((n) => delete n.stack));
+  };
+  PC.zOrder = function (front) {
+    PC.change(() => {
+      for (const key of ['notes', 'shapes']) {
+        const arr = doc()[key];
+        const sel = arr.filter((x) => st().sel.has(x.id));
+        const rest = arr.filter((x) => !st().sel.has(x.id));
+        doc()[key] = front ? rest.concat(sel) : sel.concat(rest);
+      }
+    });
+  };
+  PC.nudge = function (dx, dy) {
+    const ids = [...st().sel];
+    if (!ids.length) return;
+    PC.change(() => {
+      const moving = PC.movingSet(ids);
+      for (const id of moving) { const it = PC.getItem(id); it.x += dx; it.y += dy; }
+      for (const n of PC.selectedNotes()) if (n.stack && !PC.wholeStackIn(n.stack, moving)) delete n.stack;
+    });
+  };
+
+  /** Notes inside a magnetic background shape travel with it. */
+  PC.notesInShape = function (s) {
+    return doc().notes.filter((n) => {
+      const r = PC.rects[n.id];
+      if (!r) return false;
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+      return cx > s.x && cx < s.x + s.w && cy > s.y && cy < s.y + s.h;
+    });
+  };
+  PC.movingSet = function (ids) {
+    const moving = new Set(ids);
+    for (const s of doc().shapes)
+      if (moving.has(s.id) && s.magnetic !== false) PC.notesInShape(s).forEach((n) => moving.add(n.id));
+    // a stack moves as a unit when its top note is moved
+    for (const n of doc().notes) {
+      if (!n.stack || !moving.has(n.id)) continue;
+      const g = doc().notes.filter((m) => m.stack === n.stack).sort((a, b) => a.y - b.y);
+      if (g[0] === n) g.forEach((m) => moving.add(m.id));
+    }
+    return moving;
+  };
+  PC.wholeStackIn = (stack, set) => doc().notes.filter((m) => m.stack === stack).every((m) => set.has(m.id));
+
+  // ---------- selection & keyboard navigation ----------
+  PC.selectAll = function () {
+    st().sel = new Set(doc().notes.map((n) => n.id));
+    st().selLinks.clear();
+    PC.render();
+  };
+  PC.selectNeighbour = function (dir) {
+    const cur = PC.selectedNotes()[0];
+    const notes = doc().notes;
+    if (!notes.length) return;
+    if (!cur) { st().sel = new Set([notes[0].id]); PC.render(); return; }
+    const c = R(cur), cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    let best = null, bestScore = Infinity;
+    for (const n of notes) {
+      if (n === cur) continue;
+      const r = R(n), dx = r.x + r.w / 2 - cx, dy = r.y + r.h / 2 - cy;
+      const along = { left: -dx, right: dx, up: -dy, down: dy }[dir];
+      const across = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+      if (along <= 0) continue;
+      const score = along + across * 2;
+      if (score < bestScore) { bestScore = score; best = n; }
+    }
+    if (best) { st().sel = new Set([best.id]); PC.render(); PC.ensureVisible(best.id); }
+  };
+
+  // ---------- clipboard ----------
+  PC.clip = null;
+  PC.copySelection = function () {
+    const ids = PC.movingSet([...st().sel]);
+    const notes = doc().notes.filter((n) => ids.has(n.id));
+    const shapes = doc().shapes.filter((s) => ids.has(s.id));
+    if (!notes.length && !shapes.length) return null;
+    const links = doc().links.filter((l) => ids.has(l.a) && ids.has(l.b));
+    const text = notes.map((n) => PC.htmlToText(n.html)).join('\n\n');
+    PC.clip = { json: JSON.stringify({ notes, shapes, links }), text };
+    return PC.clip;
+  };
+  PC.pasteClip = function (json, at) {
+    const data = JSON.parse(json);
+    PC.change(() => {
+      const map = {};
+      const b = { x: Math.min(...[...data.notes, ...data.shapes].map((n) => n.x)), y: Math.min(...[...data.notes, ...data.shapes].map((n) => n.y)) };
+      const off = at ? { x: at.x - b.x, y: at.y - b.y } : { x: 24, y: 24 };
+      const stacks = {};
+      st().sel.clear(); st().selLinks.clear();
+      for (const s of data.shapes) {
+        const ns = Object.assign({}, s, { id: PC.uid(), x: s.x + off.x, y: s.y + off.y });
+        doc().shapes.push(ns); st().sel.add(ns.id);
+      }
+      for (const n of data.notes) {
+        const nn = JSON.parse(JSON.stringify(n));
+        nn.id = PC.uid(); map[n.id] = nn.id;
+        nn.x += off.x; nn.y += off.y;
+        if (nn.stack) nn.stack = stacks[nn.stack] = stacks[nn.stack] || PC.uid();
+        doc().notes.push(nn); st().sel.add(nn.id);
+      }
+      for (const l of data.links) doc().links.push(Object.assign({}, l, { id: PC.uid(), a: map[l.a], b: map[l.b] }));
+    });
+  };
+  PC.duplicate = function () {
+    const c = PC.copySelection();
+    if (c) PC.pasteClip(c.json);
+  };
+  PC.pasteText = function (text, at) {
+    if (!text.trim()) return;
+    PC.change(() => {
+      const p = at || PC.viewCenter();
+      const n = PC.addNote(p.x, p.y, { html: PC.textToHtml(text.trim()), w: text.length > 60 ? 260 : undefined });
+      st().sel = new Set([n.id]); st().selLinks.clear();
+    });
+  };
+  PC.addImageNote = function (dataUrl, at) {
+    const img = new Image();
+    img.onload = () => {
+      const w = Math.min(img.naturalWidth, 320);
+      PC.change(() => {
+        const p = at || PC.viewCenter();
+        const n = PC.addNote(p.x, p.y, { img: dataUrl, w });
+        st().sel = new Set([n.id]); st().selLinks.clear();
+      });
+    };
+    img.src = dataUrl;
+  };
+  PC.viewCenter = function () {
+    const r = PC.$vp.getBoundingClientRect();
+    return PC.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+  };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: mouse, keyboard, zoom, search, context menu, drag-and-drop. */
+(function (PC) {
+  'use strict';
+  const st = () => PC.state;
+  const doc = () => PC.state.doc;
+  let drag = null;
+  let spaceDown = false;
+  let lastLinkDown = null; // lines are redrawn on click, so remember which one a double-click started on
+
+  PC.toWorld = function (cx, cy) {
+    const r = PC.$vp.getBoundingClientRect();
+    return { x: (cx - r.left - st().panX) / st().zoom, y: (cy - r.top - st().panY) / st().zoom };
+  };
+
+  // ---------- zoom & pan ----------
+  PC.setZoom = function (z, cx, cy) {
+    const r = PC.$vp.getBoundingClientRect();
+    if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+    const before = PC.toWorld(cx, cy);
+    st().zoom = PC.clamp(z, 0.1, 4);
+    st().panX = cx - r.left - before.x * st().zoom;
+    st().panY = cy - r.top - before.y * st().zoom;
+    PC.applyView();
+  };
+  PC.zoomFit = function () {
+    const b = PC.bounds();
+    const r = PC.$vp.getBoundingClientRect();
+    if (!b) { st().zoom = 1; st().panX = 0; st().panY = 0; PC.applyView(); return; }
+    const z = PC.clamp(Math.min((r.width - 80) / b.w, (r.height - 80) / b.h), 0.1, 1.5);
+    st().zoom = z;
+    st().panX = r.width / 2 - (b.x + b.w / 2) * z;
+    st().panY = r.height / 2 - (b.y + b.h / 2) * z;
+    PC.applyView();
+  };
+  PC.zoomReset = function () { PC.setZoom(1); };
+  PC.ensureVisible = function (id) {
+    const r = PC.rects[id];
+    if (!r) return;
+    const v = PC.$vp.getBoundingClientRect();
+    const sx = r.x * st().zoom + st().panX, sy = r.y * st().zoom + st().panY;
+    const sw = r.w * st().zoom, sh = r.h * st().zoom;
+    if (sx < 20 || sy < 20 || sx + sw > v.width - 20 || sy + sh > v.height - 20) {
+      st().panX = v.width / 2 - (r.x + r.w / 2) * st().zoom;
+      st().panY = v.height / 2 - (r.y + r.h / 2) * st().zoom;
+      PC.applyView();
+    }
+  };
+
+  // ---------- pointer ----------
+  function onPointerDown(e) {
+    if (e.button === 2) return;
+    hideMenu();
+    const target = e.target;
+    if (st().editing) {
+      const ed = target.closest('.note, .bgshape');
+      if (ed && ed.dataset.id === st().editing && !target.classList.contains('rz')) return; // clicking inside the text being edited
+      PC.endEdit();
+    }
+    const p = PC.toWorld(e.clientX, e.clientY);
+    if (e.button === 1 || spaceDown) {
+      e.preventDefault();
+      drag = { type: 'pan', x: e.clientX, y: e.clientY, px: st().panX, py: st().panY };
+      PC.$vp.classList.add('panning');
+      return;
+    }
+    const rz = target.closest('.rz');
+    const noteEl = target.closest('.note');
+    const shapeEl = target.closest('.bgshape');
+    const linkId = target.dataset && target.dataset.link;
+
+    if (rz) {
+      const id = rz.parentElement.dataset.id;
+      const it = PC.getItem(id);
+      drag = { type: PC.getShape(id) ? 'resizeShape' : 'resizeNote', id, start: p, snap: PC.snapshot(), w0: it.w || PC.rects[id].w, h0: it.h };
+      e.preventDefault();
+      return;
+    }
+    if (linkId) {
+      lastLinkDown = { id: linkId, t: Date.now() };
+      if (e.shiftKey || e.ctrlKey) { st().selLinks.has(linkId) ? st().selLinks.delete(linkId) : st().selLinks.add(linkId); }
+      else if (st().sel.size || st().selLinks.size !== 1 || !st().selLinks.has(linkId)) { st().sel.clear(); st().selLinks = new Set([linkId]); }
+      else return; // already selected: leave the line in place so a double-click lands on it
+      PC.render();
+      return;
+    }
+    if (noteEl || shapeEl) {
+      e.preventDefault();
+      PC.$vp.focus({ preventScroll: true });
+      const id = (noteEl || shapeEl).dataset.id;
+      const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+      if (additive) {
+        if (st().sel.has(id)) { st().sel.delete(id); PC.render(); return; }
+        st().sel.add(id);
+      } else if (!st().sel.has(id)) {
+        st().sel = new Set([id]);
+        st().selLinks.clear();
+      }
+      if (shapeEl && !noteEl && e.altKey) {
+        PC.notesInShape(PC.getShape(id)).forEach((n) => st().sel.add(n.id));
+      }
+      const ids = PC.movingSet([...st().sel]);
+      const orig = {};
+      for (const i of ids) { const it = PC.getItem(i); orig[i] = { x: it.x, y: it.y, stack: it.stack }; }
+      drag = { type: 'move', start: p, ids, orig, snap: PC.snapshot(), moved: false, hasNotes: [...st().sel].some((i) => PC.getNote(i)) };
+      PC.render();
+      return;
+    }
+    // empty board: rubber-band selection
+    PC.$vp.focus({ preventScroll: true });
+    if (!(e.shiftKey || e.ctrlKey)) { st().sel.clear(); st().selLinks.clear(); }
+    drag = { type: 'marquee', start: p, cx: e.clientX, cy: e.clientY, base: new Set(st().sel) };
+    PC.render();
+  }
+
+  function onPointerMove(e) {
+    if (!drag) return;
+    const p = PC.toWorld(e.clientX, e.clientY);
+    if (drag.type === 'pan') {
+      st().panX = drag.px + (e.clientX - drag.x);
+      st().panY = drag.py + (e.clientY - drag.y);
+      PC.applyView();
+      return;
+    }
+    if (drag.type === 'move') {
+      let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) * st().zoom < 4) return;
+        drag.moved = true;
+        // pulling a note out of the middle of a stack detaches it
+        for (const id of drag.ids) { const n = PC.getNote(id); if (n && n.stack && !PC.wholeStackIn(n.stack, drag.ids)) delete n.stack; }
+        PC.$vp.classList.add('dragging');
+      }
+      if (doc().settings.snap) { dx = Math.round(dx / 10) * 10; dy = Math.round(dy / 10) * 10; }
+      for (const id of drag.ids) {
+        const it = PC.getItem(id);
+        it.x = Math.round(drag.orig[id].x + dx);
+        it.y = Math.round(drag.orig[id].y + dy);
+      }
+      // dropping onto another note makes a connection
+      let tgt = null;
+      if (drag.hasNotes) {
+        for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+          const ne = el.closest && el.closest('.note');
+          if (ne && !drag.ids.has(ne.dataset.id)) { tgt = ne.dataset.id; break; }
+        }
+      }
+      st().dropTarget = tgt;
+      PC.$vp.classList.toggle('connecting', !!tgt);
+      PC.render();
+      return;
+    }
+    if (drag.type === 'marquee') {
+      const x1 = Math.min(drag.start.x, p.x), y1 = Math.min(drag.start.y, p.y);
+      const x2 = Math.max(drag.start.x, p.x), y2 = Math.max(drag.start.y, p.y);
+      const sel = new Set(drag.base);
+      for (const n of doc().notes) {
+        const r = PC.rects[n.id];
+        if (r.x < x2 && r.x + r.w > x1 && r.y < y2 && r.y + r.h > y1) sel.add(n.id);
+      }
+      for (const s of doc().shapes) if (s.x >= x1 && s.y >= y1 && s.x + s.w <= x2 && s.y + s.h <= y2) sel.add(s.id);
+      st().sel = sel;
+      const m = PC.$('#marquee');
+      const vr = PC.$vp.getBoundingClientRect();
+      Object.assign(m.style, {
+        left: Math.min(drag.cx, e.clientX) - vr.left + 'px', top: Math.min(drag.cy, e.clientY) - vr.top + 'px',
+        width: Math.abs(e.clientX - drag.cx) + 'px', height: Math.abs(e.clientY - drag.cy) + 'px',
+      });
+      m.hidden = false;
+      PC.render();
+      return;
+    }
+    if (drag.type === 'resizeNote') {
+      const n = PC.getNote(drag.id);
+      n.w = Math.max(30, Math.round(drag.w0 + p.x - drag.start.x));
+      PC.render();
+      return;
+    }
+    if (drag.type === 'resizeShape') {
+      const s = PC.getShape(drag.id);
+      s.w = Math.max(60, Math.round(drag.w0 + p.x - drag.start.x));
+      s.h = Math.max(40, Math.round(drag.h0 + p.y - drag.start.y));
+      PC.render();
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    PC.$vp.classList.remove('panning', 'dragging', 'connecting');
+    PC.$('#marquee').hidden = true;
+    if (d.type === 'move' && d.moved) {
+      const tgt = st().dropTarget;
+      st().dropTarget = null;
+      if (tgt) {
+        // snap back and connect instead of moving
+        for (const id of d.ids) {
+          const it = PC.getItem(id);
+          it.x = d.orig[id].x; it.y = d.orig[id].y;
+          if (d.orig[id].stack) it.stack = d.orig[id].stack;
+        }
+        const arrow = e.shiftKey ? 'end' : e.altKey ? 'start' : 'none';
+        for (const id of st().sel) if (PC.getNote(id)) PC.connect(id, tgt, arrow);
+      }
+      PC.pushUndo(d.snap);
+      PC.afterChange();
+      return;
+    }
+    if (d.type === 'resizeNote' || d.type === 'resizeShape') {
+      PC.pushUndo(d.snap);
+      PC.afterChange();
+    }
+  }
+
+  function onDblClick(e) {
+    const t = e.target;
+    if (t.classList.contains('rz')) {
+      const id = t.parentElement.dataset.id;
+      if (PC.getNote(id)) PC.change(() => { delete PC.getNote(id).w; });
+      return;
+    }
+    if (lastLinkDown && Date.now() - lastLinkDown.t < 700) { const id = lastLinkDown.id; lastLinkDown = null; PC.editLinkLabel(id); return; }
+    if (t.dataset && t.dataset.link) { PC.editLinkLabel(t.dataset.link); return; }
+    const noteEl = t.closest('.note');
+    if (noteEl) { if (st().editing !== noteEl.dataset.id) PC.startEdit(noteEl.dataset.id); return; }
+    const shapeEl = t.closest('.bgshape');
+    if (shapeEl) { PC.startEdit(shapeEl.dataset.id); return; }
+    if (t === PC.$vp || t.closest('#world')) {
+      const p = PC.toWorld(e.clientX, e.clientY);
+      PC.createNoteAt(p.x, p.y);
+    }
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      PC.setZoom(st().zoom * Math.exp(-e.deltaY * 0.0025), e.clientX, e.clientY);
+    } else {
+      st().panX -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+      st().panY -= e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+      PC.applyView();
+    }
+  }
+
+  // ---------- keyboard ----------
+  function inField(t) {
+    return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+  }
+  function onKeyDown(e) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    if (st().editing) {
+      if (k === 'Escape' || (k === 'Enter' && ctrl && PC.getShape(st().editing))) { e.preventDefault(); PC.endEdit(); }
+      else if (k === 'Enter' && ctrl) { e.preventDefault(); PC.stackNewNote(); }
+      else if (k === 'Tab') { e.preventDefault(); PC.endEdit(); }
+      return;
+    }
+    if (ctrl && k.toLowerCase() === 's') { e.preventDefault(); e.shiftKey ? PC.IO.saveAs() : PC.IO.save(); return; }
+    if (ctrl && k.toLowerCase() === 'o') { e.preventDefault(); PC.IO.open(); return; }
+    if (ctrl && k.toLowerCase() === 'p') { e.preventDefault(); PC.IO.printPdf(); return; }
+    if (ctrl && k.toLowerCase() === 'f') { e.preventDefault(); PC.openSearch(); return; }
+    if (inField(e.target)) {
+      if (k === 'Escape') { e.target.blur(); if (e.target.id === 'searchInput') PC.closeSearch(); }
+      return;
+    }
+    if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? PC.redo() : PC.undo(); return; }
+    if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); PC.redo(); return; }
+    if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); PC.selectAll(); return; }
+    if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); PC.duplicate(); return; }
+    if (ctrl && (k === '=' || k === '+')) { e.preventDefault(); PC.setZoom(st().zoom * 1.2); return; }
+    if (ctrl && k === '-') { e.preventDefault(); PC.setZoom(st().zoom / 1.2); return; }
+    if (ctrl && k === '0') { e.preventDefault(); PC.zoomReset(); return; }
+    if (ctrl && k === '1') { e.preventDefault(); PC.zoomFit(); return; }
+    if (ctrl) return;
+    if (k === ' ') { e.preventDefault(); spaceDown = true; PC.$vp.classList.add('can-pan'); return; }
+    if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); PC.deleteSelection(); return; }
+    if (k === 'Enter') {
+      const ns = PC.selectedNotes();
+      if (ns.length === 1) { e.preventDefault(); PC.startEdit(ns[0].id, { selectAll: false }); }
+      else if (PC.selectedLinks().length === 1) { e.preventDefault(); PC.editLinkLabel(PC.selectedLinks()[0].id); }
+      return;
+    }
+    if (k === 'Escape') { st().sel.clear(); st().selLinks.clear(); st().moveMode = false; st().focus = null; PC.render(); return; }
+    if (k === 'm' || k === 'M') { st().moveMode = !st().moveMode; PC.render(); return; }
+    if (k === 'n' || k === 'N') { e.preventDefault(); PC.newNoteInView(); return; }
+    const dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (dirs[k]) {
+      e.preventDefault();
+      if (st().moveMode) {
+        const step = e.shiftKey ? 10 : 1;
+        const v = { left: [-step, 0], right: [step, 0], up: [0, -step], down: [0, step] }[dirs[k]];
+        PC.nudge(v[0], v[1]);
+      } else PC.selectNeighbour(dirs[k]);
+    }
+  }
+  function onKeyUp(e) {
+    if (e.key === ' ') { spaceDown = false; PC.$vp.classList.remove('can-pan'); }
+  }
+
+  // ---------- clipboard ----------
+  function onCopy(e, cut) {
+    if (st().editing || inField(e.target)) return;
+    const c = PC.copySelection();
+    if (!c) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', c.text);
+    try { e.clipboardData.setData('web application/x-plot-canvas', c.json); } catch (_) { /* not supported */ }
+    if (cut) PC.deleteSelection();
+  }
+  function onPaste(e) {
+    if (st().editing) {
+      // paste plain text only into a note
+      e.preventDefault();
+      const text = e.clipboardData.getData('text/plain');
+      document.execCommand('insertText', false, text);
+      return;
+    }
+    if (inField(e.target)) return;
+    e.preventDefault();
+    const dt = e.clipboardData;
+    for (const item of dt.items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        readAsDataUrl(item.getAsFile()).then((u) => PC.addImageNote(u));
+        return;
+      }
+    }
+    const text = dt.getData('text/plain');
+    if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json); return; }
+    PC.pasteText(text);
+  }
+
+  // ---------- drag files / text in from outside ----------
+  const readAsDataUrl = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+  function onDrop(e) {
+    e.preventDefault();
+    const at = PC.toWorld(e.clientX, e.clientY);
+    const files = [...e.dataTransfer.files];
+    if (files.length) {
+      let dx = 0;
+      for (const f of files) {
+        const pos = { x: at.x + dx, y: at.y + dx };
+        dx += 30;
+        if (f.type.startsWith('image/')) readAsDataUrl(f).then((u) => PC.addImageNote(u, pos));
+        else if (/\.(pcanvas)$/i.test(f.name)) PC.IO.openFile(f);
+        else if (/^text\//.test(f.type) || /\.(txt|md|markdown)$/i.test(f.name)) f.text().then((t) => PC.pasteText(t, pos));
+        else alert(`Plot Canvas can't place "${f.name}" on the board. Images, text files and .pcanvas boards work.`);
+      }
+      return;
+    }
+    const text = e.dataTransfer.getData('text/plain');
+    if (text) PC.pasteText(text, at);
+  }
+
+  // ---------- search ----------
+  PC.openSearch = function () {
+    PC.$('#searchbar').hidden = false;
+    const i = PC.$('#searchInput');
+    i.focus();
+    i.select();
+  };
+  PC.closeSearch = function () {
+    PC.$('#searchbar').hidden = true;
+    st().search = { q: '', hits: [], i: -1 };
+    PC.$('#searchInput').value = '';
+    PC.render();
+  };
+  PC.runSearch = function (q) {
+    q = q.trim().toLowerCase();
+    const hay = (n) => (PC.htmlToText(n.html) + ' ' + PC.Story.fieldText(n)).toLowerCase();
+    const hits = q ? doc().notes.filter((n) => hay(n).includes(q)).map((n) => n.id) : [];
+    st().search = { q, hits, i: hits.length ? 0 : -1 };
+    showHit();
+  };
+  PC.searchStep = function (d) {
+    const s = st().search;
+    if (!s.hits.length) return;
+    s.i = (s.i + d + s.hits.length) % s.hits.length;
+    showHit();
+  };
+  function showHit() {
+    const s = st().search;
+    PC.$('#searchCount').textContent = s.q ? (s.hits.length ? `${s.i + 1} of ${s.hits.length}` : 'No matches') : '';
+    if (s.i >= 0) { st().sel = new Set([s.hits[s.i]]); st().selLinks.clear(); }
+    PC.render();
+    if (s.i >= 0) PC.ensureVisible(s.hits[s.i]);
+  }
+
+  // ---------- context menu ----------
+  const menuEl = () => PC.$('#ctxmenu');
+  function hideMenu() { menuEl().hidden = true; }
+  PC.hideMenu = hideMenu;
+  function menuHtml(items) {
+    return '<ul>' + items.map((it, i) => {
+      if (it === '-') return '<li class="sep"></li>';
+      const dis = it.disabled ? ' class="disabled"' : '';
+      if (it.sub) return `<li${dis} class="has-sub${it.disabled ? ' disabled' : ''}"><span>${PC.esc(it.label)}</span><span class="arr">▸</span>${menuHtml(it.sub)}</li>`;
+      return `<li${dis} data-i="${it._i}"><span>${it.check ? '✓ ' : ''}${PC.esc(it.label)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</li>`;
+    }).join('') + '</ul>';
+  }
+  function showMenu(items, x, y) {
+    const flat = [];
+    const index = (arr) => arr.forEach((it) => { if (it === '-') return; if (it.sub) index(it.sub); else { it._i = flat.length; flat.push(it); } });
+    index(items);
+    const m = menuEl();
+    m.innerHTML = menuHtml(items);
+    m.hidden = false;
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.min(x, window.innerWidth - w - 8) + 'px';
+    m.style.top = Math.min(y, window.innerHeight - h - 8) + 'px';
+    m.classList.toggle('flip', x + w + 200 > window.innerWidth);
+    m.onclick = (ev) => {
+      const li = ev.target.closest('li[data-i]');
+      if (!li || li.classList.contains('disabled')) return;
+      hideMenu();
+      flat[+li.dataset.i].action();
+    };
+  }
+  function onContextMenu(e) {
+    e.preventDefault();
+    if (st().editing) PC.endEdit();
+    const t = e.target;
+    const p = PC.toWorld(e.clientX, e.clientY);
+    const linkId = t.dataset && t.dataset.link;
+    const itemEl = t.closest('.note, .bgshape');
+    if (linkId && !st().selLinks.has(linkId)) { st().sel.clear(); st().selLinks = new Set([linkId]); }
+    else if (itemEl && !st().sel.has(itemEl.dataset.id)) { st().sel = new Set([itemEl.dataset.id]); st().selLinks.clear(); }
+    PC.render();
+    const notes = PC.selectedNotes(), shapes = PC.selectedShapes(), links = PC.selectedLinks();
+    const n = notes.length;
+    const any = n + shapes.length + links.length > 0;
+    const borderSub = ['none', 'square', 'rounded', 'pill', 'cloud', 'dashed'].map((b) => ({
+      label: { none: 'No border', square: 'Square', rounded: 'Rounded', pill: 'Pill', cloud: 'Cloud', dashed: 'Dashed' }[b],
+      action: () => PC.applyStyle(b === 'none' ? { borderWidth: 0 } : { borderShape: b, borderWidth: Math.max(1, PC.styleOf(notes[0]).borderWidth) }),
+    }));
+    const textNotes = notes.filter((x) => !x.img);
+    const items = [
+      { label: 'New note here', key: 'Double-click', action: () => PC.createNoteAt(p.x, p.y) },
+      { label: 'New background shape', action: () => PC.addShape() },
+      '-',
+      { label: 'Edit text', key: 'Enter', disabled: n !== 1 && shapes.length !== 1, action: () => PC.startEdit((notes[0] || shapes[0]).id) },
+      { label: 'Delete', key: 'Del', disabled: !any, action: PC.deleteSelection },
+      { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copySelection() },
+      { label: 'Paste', key: 'Ctrl+V', disabled: !PC.clip, action: () => PC.pasteClip(PC.clip.json, p) },
+      { label: 'Duplicate', key: 'Ctrl+D', disabled: !n && !shapes.length, action: PC.duplicate },
+      '-',
+      { label: 'Make into', disabled: !textNotes.length, sub: [
+        { label: 'Character', check: textNotes.every((x) => x.kind === 'character'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'character') },
+        { label: 'Plot beat', check: textNotes.every((x) => x.kind === 'beat'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'beat') },
+        { label: 'Scene', check: textNotes.every((x) => x.kind === 'scene'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'scene') },
+        '-',
+        { label: 'Plain note', action: () => PC.Story.setKind(textNotes.map((x) => x.id), '') },
+      ] },
+      { label: 'Focus on its connections', disabled: n !== 1, action: () => PC.Story.focusOn(notes[0].id) },
+      { label: 'Show everything', disabled: !st().focus, action: () => PC.Story.focusOn(null) },
+      '-',
+      { label: 'Apply note style', disabled: !n, sub: doc().styles.map((s) => ({ label: s.name, action: () => PC.applyNamedStyle(s.id) })).concat(['-', { label: 'Plain (clear style)', action: () => PC.change(() => notes.forEach((x) => { x.style = {}; })) }]) },
+      { label: 'Border', disabled: !n, sub: borderSub },
+      '-',
+      { label: 'Connect selected notes', disabled: n < 2, action: () => PC.connectAll('none') },
+      { label: 'Connect in order with arrows', disabled: n < 2, action: PC.connectChain },
+      { label: 'Disconnect', disabled: n < 2 && !links.length, action: PC.disconnectSelection },
+      { label: 'Connection label…', disabled: links.length !== 1, action: () => PC.editLinkLabel(links[0].id) },
+      { label: 'Arrows', disabled: !links.length, sub: [
+        { label: 'No arrows', action: () => PC.setLinkProps({ arrow: 'none' }) },
+        { label: 'Arrow one way', action: () => PC.setLinkProps({ arrow: 'end' }) },
+        { label: 'Arrow the other way', action: () => PC.setLinkProps({ arrow: 'start' }) },
+        { label: 'Arrows both ways', action: () => PC.setLinkProps({ arrow: 'both' }) },
+      ] },
+      '-',
+      { label: 'Stack', disabled: n < 2, action: PC.stackSelection },
+      { label: 'Unstack', disabled: !notes.some((x) => x.stack), action: PC.unstackSelection },
+      { label: 'Fit width to text', disabled: !n, action: PC.autoFit },
+      { label: 'Align', disabled: n < 2, sub: [
+        { label: 'Left edges', action: () => PC.align('left') },
+        { label: 'Centres', action: () => PC.align('center') },
+        { label: 'Right edges', action: () => PC.align('right') },
+        '-',
+        { label: 'Top edges', action: () => PC.align('top') },
+        { label: 'Middles', action: () => PC.align('middle') },
+        { label: 'Bottom edges', action: () => PC.align('bottom') },
+      ] },
+      { label: 'Distribute', disabled: n < 3, sub: [
+        { label: 'Horizontally', action: () => PC.distribute('h') },
+        { label: 'Vertically', action: () => PC.distribute('v') },
+      ] },
+      { label: 'Make same width', disabled: n < 2, action: PC.sameWidth },
+      { label: 'Make same height', disabled: n < 2, action: PC.sameHeight },
+      '-',
+      { label: 'Bring to front', disabled: !n && !shapes.length, action: () => PC.zOrder(true) },
+      { label: 'Send to back', disabled: !n && !shapes.length, action: () => PC.zOrder(false) },
+    ];
+    if (shapes.length) items.push({ label: 'Magnetic (notes move with shape)', check: shapes[0].magnetic !== false, action: () => PC.setShapeProps({ magnetic: shapes[0].magnetic === false }) });
+    showMenu(items, e.clientX, e.clientY);
+  }
+
+  PC.initInteract = function () {
+    const vp = PC.$vp;
+    vp.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    vp.addEventListener('dblclick', onDblClick);
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    vp.addEventListener('contextmenu', onContextMenu);
+    vp.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    vp.addEventListener('drop', onDrop);
+    PC.$notes.addEventListener('input', PC.onEditInput);
+    PC.$shapes.addEventListener('input', PC.onEditInput);
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    document.addEventListener('copy', (e) => onCopy(e, false));
+    document.addEventListener('cut', (e) => onCopy(e, true));
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctxmenu')) hideMenu(); }, true);
+    window.addEventListener('blur', () => { spaceDown = false; });
+    const si = PC.$('#searchInput');
+    si.addEventListener('input', () => PC.runSearch(si.value));
+    si.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); PC.searchStep(e.shiftKey ? -1 : 1); } });
+  };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: novel tools. Note types (character, plot beat, scene), their detail fields,
+   custom fields, focus on connections, the story-arc view and the story bible export. */
+(function (PC) {
+  'use strict';
+  const st = () => PC.state;
+  const doc = () => PC.state.doc;
+
+  // ---------- note types ----------
+  const ROLE_COLORS = {
+    Sleuth: '#2f7d86', Suspect: '#b7791f', Victim: '#6b7178', Murderer: '#b3261e', Witness: '#5a6fb0',
+    Ally: '#4f8a52', 'Love interest': '#c0577a', Antagonist: '#8e1b1b', Mentor: '#5a6fb0',
+  };
+  // Beat name -> [colour, typical tension 1-10]
+  const BEATS = {
+    // story arc
+    'Hook': ['#2f7d86', 3], 'Inciting incident': ['#2f6fb0', 4], 'Setback': ['#c0392b', 5],
+    'Complication': ['#d9822b', 6], 'Twist': ['#b0408a', 6], 'Crisis': ['#8e1b1b', 8],
+    'Dark moment': ['#3b3b3b', 7], 'Climax': ['#6a3fb0', 10], 'Resolution': ['#4f8a52', 2],
+    // three acts
+    'Act One turning point': ['#5a6fb0', 5], 'Midpoint': ['#5a6fb0', 6], 'Act Two turning point': ['#5a6fb0', 8],
+    // mystery
+    'The crime': ['#8e1b1b', 5], 'Body discovered': ['#8e1b1b', 6], 'Clue': ['#4f8a52', 4],
+    'Red herring': ['#c0392b', 4], 'Suspect interview': ['#b7791f', 4], 'Second crime': ['#8e1b1b', 7],
+    'Sleuth in danger': ['#8e1b1b', 9], 'Reveal': ['#6a3fb0', 10], 'Confession': ['#6a3fb0', 8],
+  };
+
+  const KINDS = {
+    character: {
+      label: 'Character', color: '#7a5bb0',
+      style: { fill: '#f1ecfb', borderWidth: 1, borderColor: '#8b74c4', borderShape: 'rounded' },
+      fields: [
+        { key: 'role', label: 'Role', type: 'pick', options: Object.keys(ROLE_COLORS).concat(['Other']) },
+        { key: 'age', label: 'Age', type: 'text' },
+        { key: 'appearance', label: 'Appearance', type: 'long' },
+        { key: 'personality', label: 'Personality', type: 'long' },
+        { key: 'motive', label: 'Motive', type: 'long' },
+        { key: 'method', label: 'Method', type: 'long' },
+        { key: 'secrets', label: 'Secrets', type: 'long' },
+        { key: 'alibi', label: 'Alibi', type: 'long' },
+        { key: 'notes', label: 'Notes', type: 'long' },
+      ],
+    },
+    beat: {
+      label: 'Plot beat', color: '#555555',
+      style: { fill: '#ffffff', borderWidth: 2, borderColor: '#555555', borderShape: 'rounded' },
+      fields: [
+        { key: 'beat', label: 'Beat', type: 'pick', options: Object.keys(BEATS) },
+        { key: 'act', label: 'Act', type: 'pick', options: ['1', '2', '3'] },
+        { key: 'chapter', label: 'Chapter', type: 'text' },
+        { key: 'tension', label: 'Tension (1–10)', type: 'number' },
+        { key: 'summary', label: 'What happens', type: 'long' },
+      ],
+    },
+    scene: {
+      label: 'Scene', color: '#2f6fb0',
+      style: { fill: '#e6effa', borderWidth: 1, borderColor: '#6b90c0', borderShape: 'square' },
+      fields: [
+        { key: 'chapter', label: 'Chapter', type: 'text' },
+        { key: 'pov', label: 'Point of view', type: 'text' },
+        { key: 'setting', label: 'Setting', type: 'text' },
+        { key: 'time', label: 'When', type: 'text' },
+        { key: 'goal', label: 'Goal', type: 'long' },
+        { key: 'conflict', label: 'Conflict', type: 'long' },
+        { key: 'outcome', label: 'Outcome', type: 'long' },
+      ],
+    },
+  };
+
+  const fieldsFor = (kind) => (KINDS[kind] ? KINDS[kind].fields.concat((doc().customFields || {})[kind] || []) : []);
+  const F = (n, k) => ((n.fields || {})[k] || '').toString().trim();
+  const title = (n) => PC.htmlToText(n.html).trim().split('\n')[0] || '(untitled)';
+
+  function kindColor(n) {
+    if (n.kind === 'character') return ROLE_COLORS[F(n, 'role')] || KINDS.character.color;
+    if (n.kind === 'beat') return (BEATS[F(n, 'beat')] || [KINDS.beat.color])[0];
+    return KINDS[n.kind] ? KINDS[n.kind].color : '#555';
+  }
+  function tagText(n) {
+    if (n.kind === 'character') return F(n, 'role') || 'Character';
+    if (n.kind === 'beat') {
+      const bits = [F(n, 'beat') || 'Plot beat'];
+      if (F(n, 'act')) bits.push('Act ' + F(n, 'act'));
+      if (F(n, 'chapter')) bits.push('Ch ' + F(n, 'chapter'));
+      return bits.join(' · ');
+    }
+    if (n.kind === 'scene') return 'Scene' + (F(n, 'chapter') ? ' · Ch ' + F(n, 'chapter') : '') + (F(n, 'pov') ? ' · ' + F(n, 'pov') : '');
+    return '';
+  }
+  /** Extra HTML shown on the board above/below a typed note's text. */
+  function decor(n) {
+    if (!KINDS[n.kind]) return { tag: '', details: '' };
+    const tag = `<div class="kind-tag" style="background:${kindColor(n)}">${PC.esc(tagText(n))}</div>`;
+    let details = '';
+    if (n.showDetails) {
+      const skip = { role: 1, beat: 1, act: 1, chapter: 1 };
+      const rows = fieldsFor(n.kind).filter((f) => !skip[f.key] && F(n, f.key)).map((f) => `<div><span>${PC.esc(f.label)}:</span> ${PC.esc(F(n, f.key))}</div>`);
+      if (rows.length) details = `<div class="details">${rows.join('')}</div>`;
+    }
+    return { tag, details };
+  }
+
+  /** Turn a note into a character, beat, scene, or back into a plain note. */
+  function setKind(ids, kind) {
+    PC.change(() => {
+      for (const id of ids) {
+        const n = PC.getNote(id);
+        if (!n || n.img) continue;
+        if (!kind) { delete n.kind; if (n.autoStyle) { n.style = {}; delete n.autoStyle; } continue; }
+        n.kind = kind;
+        n.fields = n.fields || {};
+        if (!n.style || !Object.keys(n.style).length || n.autoStyle) { n.style = Object.assign({}, KINDS[kind].style); n.autoStyle = true; }
+        restyleBeat(n);
+      }
+    });
+  }
+  function restyleBeat(n) {
+    if (n.kind === 'beat' && n.autoStyle) n.style = Object.assign({}, n.style, { borderColor: kindColor(n) });
+  }
+  function setField(id, key, value) {
+    PC.change(() => {
+      const n = PC.getNote(id);
+      if (!n) return;
+      n.fields = n.fields || {};
+      if (value === '' || value == null) delete n.fields[key];
+      else n.fields[key] = value;
+      if (n.kind === 'beat' && key === 'beat' && BEATS[value] && !F(n, 'tension')) n.fields.tension = String(BEATS[value][1]);
+      restyleBeat(n);
+    });
+  }
+  function addCustomField(kind, label) {
+    PC.change(() => {
+      doc().customFields = doc().customFields || {};
+      const list = (doc().customFields[kind] = doc().customFields[kind] || []);
+      list.push({ key: 'c_' + PC.uid(), label, type: 'long', custom: true });
+    });
+  }
+  function removeCustomField(kind, key) {
+    PC.change(() => {
+      const list = (doc().customFields || {})[kind] || [];
+      doc().customFields[kind] = list.filter((f) => f.key !== key);
+      for (const n of doc().notes) if (n.fields) delete n.fields[key];
+    });
+  }
+
+  function newTypedNote(kind, preset) {
+    const p = PC.viewCenter();
+    const snap = PC.snapshot();
+    const n = PC.addNote(p.x - 40 + Math.random() * 40, p.y - 20 + Math.random() * 40, { style: KINDS[kind].style });
+    n.kind = kind; n.autoStyle = true; n.fields = {};
+    if (preset) { n.fields.beat = preset; if (BEATS[preset]) n.fields.tension = String(BEATS[preset][1]); restyleBeat(n); }
+    st().sel = new Set([n.id]); st().selLinks.clear();
+    PC.render();
+    PC.startEdit(n.id, { snap, isNew: true });
+  }
+
+  // ---------- detail panel (top of the Format panel) ----------
+  let panelSig = '';
+  function panelHtml(n) {
+    const kinds = [['', 'Plain note'], ['character', 'Character'], ['beat', 'Plot beat'], ['scene', 'Scene']];
+    let h = `<h3>Story</h3><label class="row">Type <select id="kKind">${kinds.map(([v, l]) => `<option value="${v}"${(n.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    if (!KINDS[n.kind]) return h + '<p class="tip">Make this note a character, plot beat or scene to give it details.</p>';
+    for (const f of fieldsFor(n.kind)) {
+      const id = 'kf-' + f.key;
+      const del = f.custom ? `<button class="fdel" data-fdel="${f.key}" title="Remove this field from every ${KINDS[n.kind].label.toLowerCase()}">×</button>` : '';
+      let input;
+      if (f.type === 'long') input = `<textarea id="${id}" data-field="${f.key}" rows="2"></textarea>`;
+      else if (f.type === 'number') input = `<input id="${id}" data-field="${f.key}" type="number" min="1" max="10">`;
+      else if (f.type === 'pick') input = `<input id="${id}" data-field="${f.key}" list="dl-${f.key}" placeholder="Choose or type"><datalist id="dl-${f.key}">${f.options.map((o) => `<option value="${PC.esc(o)}">`).join('')}</datalist>`;
+      else input = `<input id="${id}" data-field="${f.key}" type="text">`;
+      h += `<div class="field ${f.type}"><label for="${id}">${PC.esc(f.label)}${del}</label>${input}</div>`;
+    }
+    h += `<button id="kAddField" class="wide">+ Add a field to every ${KINDS[n.kind].label.toLowerCase()}…</button>`;
+    h += `<label class="row check"><input type="checkbox" id="kShow"> Show details on the board</label>`;
+    return h;
+  }
+  function syncPanel() {
+    const box = PC.$('#storyPanel');
+    if (!box) return;
+    const notes = PC.selectedNotes().filter((n) => !n.img);
+    const n = notes.length === 1 && !PC.selectedShapes().length ? notes[0] : null;
+    box.hidden = !n;
+    if (!n) { panelSig = ''; return; }
+    const sig = n.id + '|' + (n.kind || '') + '|' + fieldsFor(n.kind).map((f) => f.key).join(',');
+    if (sig !== panelSig) { box.innerHTML = panelHtml(n); panelSig = sig; }
+    box.querySelectorAll('[data-field]').forEach((el) => { if (document.activeElement !== el) el.value = F(n, el.dataset.field); });
+    const show = box.querySelector('#kShow');
+    if (show) show.checked = !!n.showDetails;
+  }
+  function initPanel() {
+    const box = PC.$('#storyPanel');
+    const cur = () => PC.selectedNotes()[0];
+    box.addEventListener('change', (e) => {
+      const n = cur();
+      if (!n) return;
+      if (e.target.id === 'kKind') setKind([n.id], e.target.value);
+      else if (e.target.id === 'kShow') PC.change(() => { n.showDetails = e.target.checked; });
+      else if (e.target.dataset.field) {
+        let v = e.target.value.trim();
+        if (e.target.type === 'number' && v) v = String(PC.clamp(Math.round(+v), 1, 10));
+        setField(n.id, e.target.dataset.field, v);
+      }
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur();
+    });
+    box.addEventListener('click', (e) => {
+      const n = cur();
+      if (!n) return;
+      if (e.target.id === 'kAddField') {
+        const label = prompt(`Name of the new field (it is added to every ${KINDS[n.kind].label.toLowerCase()} on this board):`);
+        if (label && label.trim()) addCustomField(n.kind, label.trim());
+      }
+      const d = e.target.closest('[data-fdel]');
+      if (d) {
+        e.preventDefault();
+        const f = fieldsFor(n.kind).find((x) => x.key === d.dataset.fdel);
+        if (f && confirm(`Remove the field "${f.label}" and what you wrote in it, from every ${KINDS[n.kind].label.toLowerCase()}?`)) removeCustomField(n.kind, f.key);
+      }
+    });
+  }
+
+  // ---------- focus on one note's connections ----------
+  function focusOn(id) {
+    st().focus = id;
+    PC.render();
+  }
+  function focusSet() {
+    const id = st().focus;
+    if (!id || !PC.getNote(id)) return null;
+    const set = new Set([id]);
+    for (const l of doc().links) { if (l.a === id) set.add(l.b); if (l.b === id) set.add(l.a); }
+    return set;
+  }
+
+  // ---------- story arc view ----------
+  function arcOrder() {
+    const beats = doc().notes.filter((n) => n.kind === 'beat');
+    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+    return beats.sort((a, b) => {
+      const aa = num(F(a, 'act')), ab = num(F(b, 'act'));
+      if (aa != null && ab != null && aa !== ab) return aa - ab;
+      const ca = num(F(a, 'chapter')), cb = num(F(b, 'chapter'));
+      if (ca != null && cb != null && ca !== cb) return ca - cb;
+      return a.x - b.x || a.y - b.y;
+    });
+  }
+  function smoothPath(pts) {
+    if (!pts.length) return '';
+    let d = `M${pts[0].x},${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+      const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+      d += ` C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${p2.x},${p2.y}`;
+    }
+    return d;
+  }
+  let arcDrag = null;
+  function drawArc() {
+    const view = PC.$('#arcView');
+    const svg = view.querySelector('svg');
+    const beats = arcOrder();
+    const W = Math.max(view.clientWidth, 120 * beats.length + 120), H = view.clientHeight - 54;
+    svg.setAttribute('width', W); svg.setAttribute('height', H);
+    const top = 50, bottom = H - 110, left = 70, right = W - 130;
+    const yOf = (t) => bottom - ((t - 1) / 9) * (bottom - top);
+    const step = beats.length > 1 ? (right - left) / (beats.length - 1) : 0;
+    const pts = beats.map((n, i) => {
+      const t = parseFloat(F(n, 'tension'));
+      return { n, x: Math.round(beats.length > 1 ? left + i * step : (left + right) / 2), y: Math.round(yOf(isNaN(t) ? 5 : PC.clamp(t, 1, 10))), unset: isNaN(t) };
+    });
+    let s = '';
+    // grid
+    for (let t = 1; t <= 10; t++) s += `<line x1="${left - 20}" x2="${right + 20}" y1="${yOf(t)}" y2="${yOf(t)}" class="grid${t % 5 === 0 ? ' major' : ''}"/><text x="${left - 30}" y="${yOf(t) + 4}" class="axis">${t}</text>`;
+    s += `<text x="16" y="${(top + bottom) / 2}" class="axis-title" transform="rotate(-90 16 ${(top + bottom) / 2})">Tension</text>`;
+    // act bands
+    let i = 0;
+    while (i < pts.length) {
+      const act = F(pts[i].n, 'act');
+      let j = i;
+      while (j + 1 < pts.length && F(pts[j + 1].n, 'act') === act) j++;
+      if (act) {
+        const x1 = (i === 0 ? left - 30 : (pts[i - 1].x + pts[i].x) / 2), x2 = (j === pts.length - 1 ? right + 30 : (pts[j].x + pts[j + 1].x) / 2);
+        s += `<rect x="${x1}" y="${top - 30}" width="${x2 - x1}" height="${bottom - top + 40}" class="act act${act.replace(/\W/g, '')}"/><text x="${x1 + 8}" y="${top - 14}" class="act-label">Act ${PC.esc(act)}</text>`;
+      }
+      i = j + 1;
+    }
+    s += `<path d="${smoothPath(pts)}" class="arc-line"/>`;
+    for (const p of pts) {
+      const c = kindColor(p.n);
+      const name = title(p.n);
+      const short = name.length > 22 ? name.slice(0, 21) + '…' : name;
+      s += `<g class="beat" data-id="${p.n.id}">
+        <line x1="${p.x}" x2="${p.x}" y1="${p.y}" y2="${bottom + 8}" class="stem"/>
+        <circle cx="${p.x}" cy="${p.y}" r="9" fill="${p.unset ? '#fff' : c}" stroke="${c}" stroke-width="3"><title>${PC.esc(name)}\n${PC.esc(F(p.n, 'summary'))}\nDrag up or down to set tension. Click to find it on the board.</title></circle>
+        <text x="${p.x}" y="${p.y - 16}" class="beat-type" fill="${c}">${PC.esc(F(p.n, 'beat') || 'Beat')}</text>
+        <text x="${p.x}" y="${bottom + 26}" class="beat-name" transform="rotate(28 ${p.x} ${bottom + 26})">${PC.esc(short)}</text>
+      </g>`;
+    }
+    svg.innerHTML = s;
+    view.querySelector('.arc-empty').hidden = beats.length > 0;
+    view._yToT = (y) => PC.clamp(Math.round(1 + ((bottom - y) / (bottom - top)) * 9), 1, 10);
+  }
+  function openArc() {
+    if (st().editing) PC.endEdit();
+    PC.$('#arcView').hidden = false;
+    document.body.classList.add('arc-open');
+    drawArc();
+  }
+  function closeArc() {
+    PC.$('#arcView').hidden = true;
+    document.body.classList.remove('arc-open');
+  }
+  function initArc() {
+    const view = PC.$('#arcView');
+    view.querySelector('[data-arc-close]').addEventListener('click', closeArc);
+    const svg = view.querySelector('svg');
+    svg.addEventListener('pointerdown', (e) => {
+      const g = e.target.closest('.beat');
+      if (!g) return;
+      e.preventDefault();
+      arcDrag = { id: g.dataset.id, y0: e.clientY, moved: false, snap: PC.snapshot() };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!arcDrag) return;
+      if (Math.abs(e.clientY - arcDrag.y0) < 3 && !arcDrag.moved) return;
+      arcDrag.moved = true;
+      const r = svg.getBoundingClientRect();
+      const n = PC.getNote(arcDrag.id);
+      n.fields = n.fields || {};
+      n.fields.tension = String(view._yToT(e.clientY - r.top));
+      drawArc();
+    });
+    window.addEventListener('pointerup', () => {
+      if (!arcDrag) return;
+      const d = arcDrag;
+      arcDrag = null;
+      if (d.moved) { PC.pushUndo(d.snap); PC.afterChange(); drawArc(); return; }
+      closeArc();
+      st().sel = new Set([d.id]); st().selLinks.clear();
+      PC.render();
+      PC.ensureVisible(d.id);
+    });
+    window.addEventListener('resize', () => { if (!view.hidden) drawArc(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !view.hidden) { e.stopPropagation(); closeArc(); } }, true);
+  }
+
+  // ---------- story bible export ----------
+  function exportBible() {
+    const notes = doc().notes;
+    let out = `# ${st().fileName}: story bible\n`;
+    const block = (n) => {
+      let s = '';
+      const skip = n.kind === 'beat' ? ['beat', 'act', 'chapter', 'tension'] : ['role'];
+      for (const f of fieldsFor(n.kind)) if (F(n, f.key) && !skip.includes(f.key)) s += `- **${f.label}:** ${F(n, f.key).replace(/\n/g, '\n  ')}\n`;
+      const more = PC.htmlToText(n.html).trim().split('\n').slice(1).join('\n').trim();
+      if (more) s += `\n${more}\n`;
+      return s;
+    };
+    const chars = notes.filter((n) => n.kind === 'character').sort((a, b) => title(a).localeCompare(title(b)));
+    if (chars.length) {
+      out += `\n## Characters\n`;
+      for (const n of chars) out += `\n### ${title(n)}${F(n, 'role') ? ` (${F(n, 'role')})` : ''}\n\n` + block(n);
+    }
+    const beats = arcOrder();
+    if (beats.length) {
+      out += `\n## Plot\n`;
+      beats.forEach((n, i) => {
+        const meta = [F(n, 'act') && 'Act ' + F(n, 'act'), F(n, 'chapter') && 'Chapter ' + F(n, 'chapter'), F(n, 'tension') && 'tension ' + F(n, 'tension')].filter(Boolean).join(', ');
+        out += `\n### ${i + 1}. ${F(n, 'beat') || 'Beat'}: ${title(n)}${meta ? ` (${meta})` : ''}\n\n` + block(n);
+      });
+    }
+    const scenes = notes.filter((n) => n.kind === 'scene').sort((a, b) => (parseFloat(F(a, 'chapter')) || 999) - (parseFloat(F(b, 'chapter')) || 999) || a.x - b.x);
+    if (scenes.length) {
+      out += `\n## Scenes\n`;
+      for (const n of scenes) out += `\n### ${title(n)}\n\n` + block(n);
+    }
+    const rel = doc().links.filter((l) => l.label || l.notes);
+    if (rel.length) {
+      out += `\n## Relationships and connections\n\n`;
+      for (const l of rel) {
+        const a = PC.getNote(l.a), b = PC.getNote(l.b);
+        if (!a || !b) continue;
+        const [from, to] = l.arrow === 'start' ? [b, a] : [a, b];
+        out += `- **${title(from)}** ${l.label ? `*${l.label}*` : '—'} **${title(to)}**${l.notes ? `: ${l.notes.replace(/\n/g, ' ')}` : ''}\n`;
+      }
+    }
+    const blob = new Blob([out], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = st().fileName + ' - story bible.md';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  /** Text of a note's fields, for Find. */
+  const fieldText = (n) => Object.values(n.fields || {}).join(' ');
+
+  PC.Story = {
+    KINDS, BEATS, ROLE_COLORS, fieldsFor, decor, setKind, newTypedNote, focusOn, focusSet, fieldText, title,
+    initPanel, syncPanel, initArc, openArc, closeArc, drawArc, exportBible,
+  };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: the Format panel on the right. */
+(function (PC) {
+  'use strict';
+  const st = () => PC.state;
+  const SWATCHES = ['', '#ffffff', '#fff1a8', '#ffd9a8', '#f9d3de', '#e4d4f4', '#d8e7f7', '#d3eed4', '#e8e2d4', '#3a3a3a'];
+
+  const html = `
+  <section class="sec story" id="storyPanel" hidden></section>
+  <section class="sec" data-show="notes">
+    <h3>Text</h3>
+    <div class="row btns">
+      <button data-toggle="bold" title="Bold"><b>B</b></button>
+      <button data-toggle="italic" title="Italic"><i>I</i></button>
+      <button data-toggle="underline" title="Underline"><u>U</u></button>
+      <button data-toggle="strike" title="Strikethrough"><s>S</s></button>
+      <span class="gap"></span>
+      <button data-align="left" title="Align left">⯇</button>
+      <button data-align="center" title="Centre">≡</button>
+      <button data-align="right" title="Align right">⯈</button>
+    </div>
+    <label class="row">Size <input type="number" id="fFontSize" min="6" max="120" step="1"></label>
+    <label class="row">Text colour <input type="color" id="fColor"></label>
+    <div class="row">Fill <span class="swatches" id="fFillSw"></span><input type="color" id="fFill" title="Custom fill colour"></div>
+    <label class="row check"><input type="checkbox" id="fFaded"> Faded</label>
+    <h3>Border</h3>
+    <label class="row">Shape
+      <select id="fShape"><option value="square">Square</option><option value="rounded">Rounded</option><option value="pill">Pill</option><option value="cloud">Cloud</option><option value="dashed">Dashed</option></select></label>
+    <label class="row">Thickness
+      <select id="fBW"><option value="0">None</option><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select></label>
+    <label class="row">Colour <input type="color" id="fBC"></label>
+    <label class="row check"><input type="checkbox" id="fShadow"> Shadow</label>
+  </section>
+
+  <section class="sec" data-show="shapes">
+    <h3>Background shape</h3>
+    <label class="row">Label <input type="text" id="sLabel" placeholder="e.g. Act One"></label>
+    <div class="row">Fill <span class="swatches" id="sFillSw"></span><input type="color" id="sFill"></div>
+    <label class="row">Border
+      <select id="sBW"><option value="0">None</option><option>1</option><option>2</option><option>3</option></select></label>
+    <label class="row">Border colour <input type="color" id="sBC"></label>
+    <label class="row">Corners
+      <select id="sRad"><option value="0">Square</option><option value="10">Rounded</option><option value="40">Very round</option></select></label>
+    <label class="row check"><input type="checkbox" id="sMag"> Magnetic: notes inside move with it</label>
+  </section>
+
+  <section class="sec" data-show="links">
+    <h3>Connection</h3>
+    <label class="row">Label <input type="text" id="lLabel" list="dl-rel" placeholder="e.g. kills, loves"></label>
+    <datalist id="dl-rel">${['kills', 'wants dead', 'suspects', 'loves', 'hates', 'blackmails', 'lies to', 'is hiding', 'owes money to', 'married to', 'sibling of', 'parent of', 'works for', 'alibi for', 'witnessed', 'framed', 'leads to', 'causes', 'reveals'].map((x) => `<option value="${x}">`).join('')}</datalist>
+    <div class="field long"><label for="lNotes">Details (method, motive, what happened)</label><textarea id="lNotes" rows="4"></textarea></div>
+    <label class="row">Arrows
+      <select id="lArrow"><option value="none">None</option><option value="end">One way →</option><option value="start">Other way ←</option><option value="both">Both ways ↔</option></select></label>
+    <label class="row">Line
+      <select id="lLine"><option value="">Automatic</option><option value="dotted">Dotted</option><option value="solid">Solid</option></select></label>
+  </section>
+
+  <section class="sec" data-show="notes">
+    <h3>Note styles</h3>
+    <div id="styleList" class="stylelist"></div>
+    <button id="saveStyle" class="wide">Save this note's look as a style…</button>
+  </section>
+
+  <section class="sec" data-show="always">
+    <h3>Board</h3>
+    <div class="row">Background <span class="swatches" id="dBgSw"></span><input type="color" id="dBg"></div>
+    <label class="row">Font
+      <select id="dFont"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Typewriter</option><option value="hand">Handwriting</option></select></label>
+    <label class="row check"><input type="checkbox" id="dSnap"> Snap to grid</label>
+  </section>
+  <p class="tip" data-show="none">Select a note to change how it looks. Double-click the board to make a note.</p>`;
+
+  const $ = (id) => document.getElementById(id);
+
+  function swatches(el, colors, onPick) {
+    el.innerHTML = colors.map((c) => `<button class="sw${c ? '' : ' none'}" data-c="${c}" style="background:${c || 'transparent'}" title="${c || 'No fill'}"></button>`).join('');
+    el.addEventListener('click', (e) => { const b = e.target.closest('.sw'); if (b) onPick(b.dataset.c); });
+  }
+
+  function init() {
+    const root = PC.$('#inspector');
+    root.innerHTML = html;
+    PC.Story.initPanel();
+    root.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.toggle;
+      const n = PC.selectedNotes()[0];
+      if (n) PC.applyStyle({ [k]: !PC.styleOf(n)[k] });
+    }));
+    root.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => PC.applyStyle({ align: b.dataset.align })));
+    $('fFontSize').addEventListener('change', (e) => PC.applyStyle({ fontSize: PC.clamp(+e.target.value || 13, 6, 120) }));
+    $('fColor').addEventListener('change', (e) => PC.applyStyle({ color: e.target.value }));
+    $('fFill').addEventListener('change', (e) => PC.applyStyle({ fill: e.target.value }));
+    swatches($('fFillSw'), SWATCHES, (c) => PC.applyStyle({ fill: c }));
+    $('fFaded').addEventListener('change', (e) => PC.applyStyle({ faded: e.target.checked }));
+    $('fShape').addEventListener('change', (e) => {
+      const n = PC.selectedNotes()[0];
+      PC.applyStyle({ borderShape: e.target.value, borderWidth: Math.max(1, n ? PC.styleOf(n).borderWidth : 1) });
+    });
+    $('fBW').addEventListener('change', (e) => PC.applyStyle({ borderWidth: +e.target.value }));
+    $('fBC').addEventListener('change', (e) => PC.applyStyle({ borderColor: e.target.value }));
+    $('fShadow').addEventListener('change', (e) => PC.applyStyle({ shadow: e.target.checked }));
+
+    $('sLabel').addEventListener('change', (e) => PC.setShapeProps({ label: e.target.value }));
+    swatches($('sFillSw'), SWATCHES, (c) => PC.setShapeProps({ fill: c }));
+    $('sFill').addEventListener('change', (e) => PC.setShapeProps({ fill: e.target.value }));
+    $('sBW').addEventListener('change', (e) => PC.setShapeProps({ borderWidth: +e.target.value }));
+    $('sBC').addEventListener('change', (e) => PC.setShapeProps({ borderColor: e.target.value }));
+    $('sRad').addEventListener('change', (e) => PC.setShapeProps({ radius: +e.target.value }));
+    $('sMag').addEventListener('change', (e) => PC.setShapeProps({ magnetic: e.target.checked }));
+
+    $('lLabel').addEventListener('change', (e) => PC.setLinkProps({ label: e.target.value.trim() }));
+    $('lLabel').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); PC.$vp.focus(); } });
+    $('lNotes').addEventListener('change', (e) => PC.setLinkProps({ notes: e.target.value.trim() || undefined }));
+    $('lArrow').addEventListener('change', (e) => PC.setLinkProps({ arrow: e.target.value }));
+    $('lLine').addEventListener('change', (e) => PC.setLinkProps({ line: e.target.value || undefined }));
+
+    $('styleList').addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del]');
+      if (del) {
+        const s = st().doc.styles.find((x) => x.id === del.dataset.del);
+        if (s && confirm(`Delete the style "${s.name}"? Notes already using it keep their look.`)) PC.change(() => { st().doc.styles = st().doc.styles.filter((x) => x !== s); });
+        return;
+      }
+      const b = e.target.closest('[data-style]');
+      if (b) PC.applyNamedStyle(b.dataset.style);
+    });
+    $('saveStyle').addEventListener('click', () => {
+      const name = prompt('Name for this style:');
+      if (name && name.trim()) PC.saveStyleFromSelection(name.trim());
+    });
+
+    const setDoc = (k, v) => PC.change(() => { st().doc.settings[k] = v; });
+    swatches($('dBgSw'), ['#fbf8f1', '#ffffff', '#f4f1ea', '#eef3f7', '#f1f6ee', '#2b2d31'], (c) => setDoc('background', c));
+    $('dBg').addEventListener('change', (e) => setDoc('background', e.target.value));
+    $('dFont').addEventListener('change', (e) => setDoc('font', e.target.value));
+    $('dSnap').addEventListener('change', (e) => setDoc('snap', e.target.checked));
+  }
+
+  function setVal(id, v) {
+    const el = $(id);
+    if (document.activeElement === el) return;
+    if (el.type === 'checkbox') el.checked = !!v;
+    else el.value = v;
+  }
+  const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+
+  function sync() {
+    const root = PC.$('#inspector');
+    if (!root.firstChild) return;
+    const notes = PC.selectedNotes(), shapes = PC.selectedShapes(), links = PC.selectedLinks();
+    root.querySelectorAll('[data-show]').forEach((el) => {
+      const w = el.dataset.show;
+      if (!w) return;
+      el.hidden = !(w === 'always' || (w === 'notes' && notes.length) || (w === 'shapes' && shapes.length) || (w === 'links' && links.length) || (w === 'none' && !notes.length && !shapes.length && !links.length));
+    });
+    if (notes.length) {
+      const s = PC.styleOf(notes[0]);
+      root.querySelectorAll('[data-toggle]').forEach((b) => b.classList.toggle('on', !!s[b.dataset.toggle]));
+      root.querySelectorAll('[data-align]').forEach((b) => b.classList.toggle('on', s.align === b.dataset.align));
+      setVal('fFontSize', s.fontSize);
+      setVal('fColor', hex(s.color, '#1f1f1f'));
+      setVal('fFill', hex(s.fill, '#ffffff'));
+      setVal('fFaded', s.faded);
+      setVal('fShape', s.borderShape);
+      setVal('fBW', String(s.borderWidth));
+      setVal('fBC', hex(s.borderColor, '#4a4a4a'));
+      setVal('fShadow', s.shadow);
+      $('styleList').innerHTML = st().doc.styles.map((x) => {
+        const css = Object.assign({}, PC.DEFAULT_STYLE, x.style);
+        const look = `font-weight:${css.bold ? 700 : 400};font-style:${css.italic ? 'italic' : 'normal'};color:${css.color};background:${css.fill || 'transparent'};border:${css.borderWidth ? '1px solid ' + css.borderColor : '1px solid transparent'};border-radius:${css.borderShape === 'pill' ? '999px' : css.borderShape === 'square' ? '0' : '6px'}`;
+        return `<div class="styleitem"><button data-style="${x.id}" style="${look}">${PC.esc(x.name)}</button><button class="del" data-del="${x.id}" title="Delete style">×</button></div>`;
+      }).join('');
+    }
+    if (shapes.length) {
+      const s = shapes[0];
+      setVal('sLabel', s.label || '');
+      setVal('sFill', hex(s.fill, '#f3ead2'));
+      setVal('sBW', String(s.borderWidth || 0));
+      setVal('sBC', hex(s.borderColor, '#c9b98e'));
+      setVal('sRad', String(s.radius == null ? 10 : s.radius));
+      setVal('sMag', s.magnetic !== false);
+    }
+    if (links.length) {
+      const l = links[0];
+      setVal('lLabel', l.label || '');
+      setVal('lArrow', l.arrow || 'none');
+      setVal('lLine', l.line || '');
+      setVal('lNotes', l.notes || '');
+    }
+    PC.Story.syncPanel();
+    const d = st().doc.settings;
+    setVal('dBg', hex(d.background, '#fbf8f1'));
+    setVal('dFont', d.font || 'sans');
+    setVal('dSnap', d.snap);
+  }
+
+  function focusLinkLabel() {
+    if (!st().inspectorOpen) PC.toggleInspector(true);
+    const i = $('lLabel');
+    i.focus();
+    i.select();
+  }
+
+  PC.Inspector = { init, sync, focusLinkLabel };
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: saving, opening, autosave and export. */
+(function (PC) {
+  'use strict';
+  const st = () => PC.state;
+  const EXT = '.pcanvas';
+  const PICKER_TYPES = [{ description: 'Plot Canvas board', accept: { 'application/json': [EXT] } }];
+  const canPick = typeof window.showSaveFilePicker === 'function';
+
+  // ---------- tiny IndexedDB key/value store (autosave + last file) ----------
+  let dbp = null;
+  function db() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('plot-canvas', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function kvGet(k) {
+    const d = await db();
+    return new Promise((res, rej) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  }
+  async function kvSet(k, v) {
+    const d = await db();
+    return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); });
+  }
+
+  let timer = null;
+  PC.scheduleAutosave = function () {
+    clearTimeout(timer);
+    timer = setTimeout(autosaveNow, 500);
+  };
+  async function autosaveNow() {
+    try {
+      await kvSet('autosave', { json: PC.snapshot(), fileName: st().fileName, dirty: st().dirty, stamp: st().fileStamp || 0, view: { zoom: st().zoom, panX: st().panX, panY: st().panY } });
+      await kvSet('handle', st().fileHandle || null);
+    } catch (err) { console.warn('Autosave failed', err); }
+  }
+  async function restore() {
+    try {
+      const a = await kvGet('autosave');
+      if (!a) return false;
+      st().doc = PC.normalizeDoc(JSON.parse(a.json));
+      st().fileName = a.fileName || 'Untitled';
+      st().dirty = !!a.dirty;
+      st().fileStamp = a.stamp || 0;
+      if (a.view) Object.assign(st(), a.view);
+      st().fileHandle = (await kvGet('handle')) || null;
+      return true;
+    } catch (err) { console.warn('Could not restore the last board', err); return false; }
+  }
+
+  PC.updateTitle = function () {
+    const name = st().fileName;
+    document.title = (st().dirty ? '• ' : '') + name + ' — Plot Canvas';
+    PC.$('#fileName').textContent = name + (st().dirty ? ' (unsaved)' : '');
+  };
+
+  // ---------- save / open ----------
+  const docJson = () => JSON.stringify(st().doc, null, 1);
+  const stripExt = (n) => n.replace(/\.(pcanvas|json)$/i, '');
+
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  async function writeHandle(h) {
+    const w = await h.createWritable();
+    await w.write(new Blob([docJson()], { type: 'application/json' }));
+    await w.close();
+    try { st().fileStamp = (await h.getFile()).lastModified; } catch (_) { st().fileStamp = Date.now(); }
+  }
+
+  // ---------- recent boards (kept in this browser) ----------
+  async function getRecent() { try { return (await kvGet('recent')) || []; } catch (_) { return []; } }
+  async function addRecent(h) {
+    if (!h) return;
+    let list = await getRecent();
+    const keep = [];
+    for (const r of list) { try { if (!(await r.handle.isSameEntry(h))) keep.push(r); } catch (_) { /* skip broken */ } }
+    list = [{ name: stripExt(h.name), handle: h, when: Date.now() }].concat(keep).slice(0, 10);
+    try { await kvSet('recent', list); } catch (err) { console.warn(err); }
+  }
+  async function fillRecentMenu() {
+    const box = PC.$('#recentMenu');
+    const list = await getRecent();
+    box.innerHTML = list.length
+      ? list.map((r, i) => `<button data-recent="${i}">${PC.esc(r.name)}<small>${new Date(r.when).toLocaleDateString()}</small></button>`).join('')
+      : '<div class="dd-label">No recent boards yet</div>';
+  }
+  async function openRecent(i) {
+    const list = await getRecent();
+    const r = list[i];
+    if (!r || !okToDiscard()) return;
+    try {
+      let perm = await r.handle.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') perm = await r.handle.requestPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') return;
+      const f = await r.handle.getFile();
+      load(await f.text(), f.name, r.handle, f.lastModified);
+      addRecent(r.handle);
+    } catch (err) {
+      alert(`Could not open "${r.name}". It may have been moved, renamed or deleted. Use Open to find it.`);
+      list.splice(i, 1);
+      kvSet('recent', list);
+    }
+  }
+  function markSaved(name) {
+    st().fileName = name;
+    st().dirty = false;
+    PC.updateTitle();
+    PC.scheduleAutosave();
+    toast('Saved ' + name + EXT);
+  }
+
+  async function save() {
+    if (st().editing) PC.endEdit();
+    const h = st().fileHandle;
+    if (h && canPick) {
+      try {
+        let perm = await h.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') perm = await h.requestPermission({ mode: 'readwrite' });
+        if (perm === 'granted') {
+          // Was the file changed somewhere else (another computer, through OneDrive) since we opened it?
+          const onDisk = await h.getFile();
+          if (st().fileStamp && onDisk.lastModified > st().fileStamp + 2000) {
+            const when = new Date(onDisk.lastModified).toLocaleString();
+            if (!confirm(`"${h.name}" was changed on ${when}, after you opened it here. It may have been edited on another computer.\n\nOK: replace it with this version.\nCancel: keep both, and save this version as a new file.`)) return saveAs();
+          }
+          await writeHandle(h);
+          markSaved(stripExt(h.name));
+          return;
+        }
+      } catch (err) { console.warn(err); }
+    }
+    return saveAs();
+  }
+  async function saveAs() {
+    if (st().editing) PC.endEdit();
+    if (canPick) {
+      try {
+        const h = await window.showSaveFilePicker({ suggestedName: st().fileName + EXT, types: PICKER_TYPES });
+        await writeHandle(h);
+        st().fileHandle = h;
+        markSaved(stripExt(h.name));
+        addRecent(h);
+      } catch (err) { if (err.name !== 'AbortError') alert('Could not save: ' + err.message); }
+      return;
+    }
+    download(new Blob([docJson()], { type: 'application/json' }), st().fileName + EXT);
+    markSaved(st().fileName);
+  }
+
+  function okToDiscard() {
+    return !st().dirty || confirm('This board has changes that are not saved to a file. Continue and lose them?');
+  }
+  function load(text, name, handle, stamp) {
+    let d;
+    try { d = PC.normalizeDoc(JSON.parse(text)); } catch (err) { alert('Could not open this file: ' + err.message); return; }
+    st().doc = d;
+    st().sel.clear(); st().selLinks.clear();
+    st().fileHandle = handle || null;
+    st().fileStamp = stamp || 0;
+    st().focus = null;
+    st().fileName = stripExt(name);
+    st().dirty = false;
+    PC.clearHistory();
+    PC.render();
+    PC.zoomFit();
+    PC.updateTitle();
+    PC.scheduleAutosave();
+  }
+  async function open() {
+    if (!okToDiscard()) return;
+    if (canPick && window.showOpenFilePicker) {
+      try {
+        const [h] = await window.showOpenFilePicker({ types: PICKER_TYPES, multiple: false });
+        const f = await h.getFile();
+        load(await f.text(), f.name, h, f.lastModified);
+        addRecent(h);
+      } catch (err) { if (err.name !== 'AbortError') alert('Could not open: ' + err.message); }
+      return;
+    }
+    PC.$('#fileInput').click();
+  }
+  async function openFile(f) {
+    if (!okToDiscard()) return;
+    load(await f.text(), f.name, null);
+  }
+  function newBoard() {
+    if (!okToDiscard()) return;
+    st().doc = PC.newDoc();
+    st().sel.clear(); st().selLinks.clear();
+    st().fileHandle = null;
+    st().fileStamp = 0;
+    st().focus = null;
+    st().fileName = 'Untitled';
+    st().dirty = false;
+    st().zoom = 1; st().panX = 0; st().panY = 0;
+    PC.clearHistory();
+    PC.render();
+    PC.updateTitle();
+    PC.scheduleAutosave();
+  }
+
+  // ---------- export ----------
+  /** A standalone copy of the board as SVG markup (notes drawn as HTML inside the SVG). */
+  function boardSvg(pad) {
+    if (st().editing) PC.endEdit();
+    const savedSel = [st().sel, st().selLinks, st().search];
+    st().sel = new Set(); st().selLinks = new Set(); st().search = { q: '', hits: [], i: -1 };
+    PC.render();
+    const b = PC.bounds();
+    if (!b) { [st().sel, st().selLinks, st().search] = savedSel; PC.render(); return null; }
+    const w = Math.ceil(b.w + pad * 2), h = Math.ceil(b.h + pad * 2);
+    const world = PC.$world.cloneNode(true);
+    world.removeAttribute('id');
+    world.style.transform = `translate(${pad - b.x}px, ${pad - b.y}px)`;
+    world.querySelectorAll('.rz, .link-hit').forEach((x) => x.remove());
+    world.querySelectorAll('[contenteditable]').forEach((x) => x.removeAttribute('contenteditable'));
+    const links = world.querySelector('#links');
+    links.innerHTML = PC.linkMarkup(true);
+    const wrap = document.createElement('div');
+    wrap.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    wrap.style.cssText = `position:relative;width:${w}px;height:${h}px;overflow:hidden;background:${st().doc.settings.background}`;
+    const style = document.createElement('style');
+    style.textContent = PC.$('#canvas-css').textContent;
+    wrap.appendChild(style);
+    wrap.appendChild(world);
+    const xml = new XMLSerializer().serializeToString(wrap);
+    [st().sel, st().selLinks, st().search] = savedSel;
+    PC.render();
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}">${xml}</foreignObject></svg>`, w, h };
+  }
+
+  function exportSvg() {
+    const r = boardSvg(30);
+    if (!r) return alert('The board is empty.');
+    download(new Blob([r.svg], { type: 'image/svg+xml' }), st().fileName + '.svg');
+  }
+  function exportPng() {
+    const r = boardSvg(30);
+    if (!r) return alert('The board is empty.');
+    const scale = Math.min(2, 16000 / Math.max(r.w, r.h));
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = Math.round(r.w * scale); c.height = Math.round(r.h * scale);
+      const ctx = c.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      c.toBlob((blob) => download(blob, st().fileName + '.png'), 'image/png');
+    };
+    img.onerror = () => alert('Could not draw the PNG. Try SVG or PDF instead.');
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg);
+  }
+
+  /** PDF goes through the browser's print dialog: choose "Save as PDF". */
+  function printPdf() {
+    const r = boardSvg(20);
+    if (!r) return alert('The board is empty.');
+    const area = PC.$('#printArea');
+    // fit to a landscape page (about 1000 x 700 CSS px of printable space)
+    const s = Math.min(1, 1000 / r.w, 700 / r.h);
+    area.innerHTML = `<div style="width:${r.w * s}px;height:${r.h * s}px"><img alt="" style="width:100%;height:100%" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(r.svg)}"></div>`;
+    const img = area.querySelector('img');
+    const go = () => { window.print(); };
+    if (img.complete) go(); else img.onload = go;
+  }
+  window.addEventListener('afterprint', () => { PC.$('#printArea').innerHTML = ''; });
+
+  function readingOrder() {
+    return [...st().doc.notes].filter((n) => !n.img).sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  const noteText = (n) => PC.htmlToText(n.html).trim();
+  function connectionLines() {
+    const name = (id) => { const n = PC.getNote(id); return n ? (noteText(n).split('\n')[0] || '(image)') : '?'; };
+    return st().doc.links.map((l) => {
+      const sym = { none: '—', end: '→', start: '←', both: '↔' }[l.arrow || 'none'];
+      return `${name(l.a)} ${sym} ${name(l.b)}${l.label ? ` (${l.label})` : ''}`;
+    });
+  }
+  function exportText() {
+    let out = readingOrder().map(noteText).join('\n\n');
+    const c = connectionLines();
+    if (c.length) out += '\n\n---\nConnections\n' + c.join('\n');
+    download(new Blob([out + '\n'], { type: 'text/plain' }), st().fileName + '.txt');
+  }
+  function exportMarkdown() {
+    let out = `# ${st().fileName}\n\n`;
+    for (const n of readingOrder()) {
+      const lines = noteText(n).split('\n');
+      out += `- ${lines[0]}\n` + lines.slice(1).map((l) => `  ${l}\n`).join('');
+    }
+    const c = connectionLines();
+    if (c.length) out += `\n## Connections\n\n` + c.map((x) => `- ${x}\n`).join('');
+    download(new Blob([out], { type: 'text/markdown' }), st().fileName + '.md');
+  }
+  /** OPML: Scrivener imports this as one document per note (File > Import > OPML). */
+  function exportOpml() {
+    const x = (s) => PC.esc(s).replace(/\n/g, '&#10;');
+    let body = '';
+    for (const n of readingOrder()) {
+      const t = noteText(n);
+      const title = t.split('\n')[0].slice(0, 80);
+      body += `    <outline text="${x(title)}" _note="${x(t)}"/>\n`;
+    }
+    const out = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>${x(st().fileName)}</title></head>\n  <body>\n${body}  </body>\n</opml>\n`;
+    download(new Blob([out], { type: 'text/x-opml' }), st().fileName + '.opml');
+  }
+
+  // ---------- little status toast ----------
+  let toastTimer = null;
+  function toast(msg) {
+    const t = PC.$('#toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+  }
+  PC.toast = toast;
+
+  PC.IO = { save, saveAs, open, openFile, newBoard, restore, fillRecentMenu, openRecent, exportSvg, exportPng, printPdf, exportText, exportMarkdown, exportOpml };
+
+  window.addEventListener('beforeunload', (e) => {
+    if (st().dirty && st().doc.notes.length) { e.preventDefault(); e.returnValue = ''; }
+  });
+})(window.PC);
+</script>
+<script>
+/* Plot Canvas: start-up and toolbar wiring. */
+(function (PC) {
+  'use strict';
+
+  PC.toggleInspector = function (force) {
+    const open = force == null ? !PC.state.inspectorOpen : force;
+    PC.state.inspectorOpen = open;
+    document.body.classList.toggle('no-inspector', !open);
+    PC.$('[data-cmd="toggleInspector"]').classList.toggle('on', open);
+  };
+
+  const commands = {
+    new: () => PC.IO.newBoard(),
+    open: () => PC.IO.open(),
+    save: () => PC.IO.save(),
+    saveAs: () => PC.IO.saveAs(),
+    exportPdf: () => PC.IO.printPdf(),
+    exportPng: () => PC.IO.exportPng(),
+    exportSvg: () => PC.IO.exportSvg(),
+    exportText: () => PC.IO.exportText(),
+    exportMarkdown: () => PC.IO.exportMarkdown(),
+    exportOpml: () => PC.IO.exportOpml(),
+    undo: () => PC.undo(),
+    redo: () => PC.redo(),
+    addNote: () => PC.newNoteInView(),
+    addShape: () => PC.addShape(),
+    find: () => PC.openSearch(),
+    searchNext: () => PC.searchStep(1),
+    searchPrev: () => PC.searchStep(-1),
+    searchClose: () => PC.closeSearch(),
+    toggleInspector: () => PC.toggleInspector(),
+    help: () => PC.$('#helpDialog').showModal(),
+    closeHelp: () => PC.$('#helpDialog').close(),
+    zoomIn: () => PC.setZoom(PC.state.zoom * 1.2),
+    zoomOut: () => PC.setZoom(PC.state.zoom / 1.2),
+    zoomReset: () => PC.zoomReset(),
+    zoomFit: () => PC.zoomFit(),
+    newCharacter: () => PC.Story.newTypedNote('character'),
+    newScene: () => PC.Story.newTypedNote('scene'),
+    openArc: () => PC.Story.openArc(),
+    exportBible: () => PC.Story.exportBible(),
+    clearFocus: () => PC.Story.focusOn(null),
+  };
+  PC.commands = commands;
+
+  async function start() {
+    PC.$vp = PC.$('#viewport');
+    PC.$world = PC.$('#world');
+    PC.$shapes = PC.$('#shapes');
+    PC.$links = PC.$('#links');
+    PC.$notes = PC.$('#notes');
+
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cmd]');
+      if (!b) return;
+      const dd = b.closest('.dropdown');
+      if (dd) dd.classList.remove('open');
+      commands[b.dataset.cmd] && commands[b.dataset.cmd]();
+    });
+    document.querySelectorAll('.dropdown > button').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      b.parentElement.classList.toggle('open');
+    }));
+    document.addEventListener('click', () => document.querySelectorAll('.dropdown.open').forEach((d) => d.classList.remove('open')));
+
+    PC.$('#zoomSlider').addEventListener('input', (e) => PC.setZoom(+e.target.value / 100));
+    PC.$('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.IO.openFile(f); e.target.value = ''; });
+
+    PC.$('#beatMenu').innerHTML = Object.keys(PC.Story.BEATS).map((b) => `<button data-beat="${PC.esc(b)}"><i style="background:${PC.Story.BEATS[b][0]}"></i>${PC.esc(b)}</button>`).join('');
+    PC.$('#beatMenu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-beat]');
+      if (!b) return;
+      b.closest('.dropdown').classList.remove('open');
+      PC.Story.newTypedNote('beat', b.dataset.beat);
+    });
+    PC.$('#recentDrop > button').addEventListener('click', () => PC.IO.fillRecentMenu());
+    PC.$('#recentMenu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-recent]');
+      if (!b) return;
+      PC.$('#recentDrop').classList.remove('open');
+      PC.IO.openRecent(+b.dataset.recent);
+    });
+    PC.Story.initArc();
+    PC.Inspector.init();
+    PC.initInteract();
+    PC.toggleInspector(window.innerWidth > 900);
+
+    const restored = await PC.IO.restore();
+    PC.render();
+    if (!restored) { PC.state.panX = 0; PC.state.panY = 0; }
+    PC.applyView();
+    PC.updateTitle();
+    PC.$vp.focus({ preventScroll: true });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})(window.PC);
+</script>
+</body>
+</html>

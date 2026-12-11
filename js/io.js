@@ -33,7 +33,7 @@
   };
   async function autosaveNow() {
     try {
-      await kvSet('autosave', { json: PC.snapshot(), fileName: st().fileName, dirty: st().dirty, view: { zoom: st().zoom, panX: st().panX, panY: st().panY } });
+      await kvSet('autosave', { json: PC.snapshot(), fileName: st().fileName, dirty: st().dirty, stamp: st().fileStamp || 0, view: { zoom: st().zoom, panX: st().panX, panY: st().panY } });
       await kvSet('handle', st().fileHandle || null);
     } catch (err) { console.warn('Autosave failed', err); }
   }
@@ -44,6 +44,7 @@
       st().doc = PC.normalizeDoc(JSON.parse(a.json));
       st().fileName = a.fileName || 'Untitled';
       st().dirty = !!a.dirty;
+      st().fileStamp = a.stamp || 0;
       if (a.view) Object.assign(st(), a.view);
       st().fileHandle = (await kvGet('handle')) || null;
       return true;
@@ -74,6 +75,42 @@
     const w = await h.createWritable();
     await w.write(new Blob([docJson()], { type: 'application/json' }));
     await w.close();
+    try { st().fileStamp = (await h.getFile()).lastModified; } catch (_) { st().fileStamp = Date.now(); }
+  }
+
+  // ---------- recent boards (kept in this browser) ----------
+  async function getRecent() { try { return (await kvGet('recent')) || []; } catch (_) { return []; } }
+  async function addRecent(h) {
+    if (!h) return;
+    let list = await getRecent();
+    const keep = [];
+    for (const r of list) { try { if (!(await r.handle.isSameEntry(h))) keep.push(r); } catch (_) { /* skip broken */ } }
+    list = [{ name: stripExt(h.name), handle: h, when: Date.now() }].concat(keep).slice(0, 10);
+    try { await kvSet('recent', list); } catch (err) { console.warn(err); }
+  }
+  async function fillRecentMenu() {
+    const box = PC.$('#recentMenu');
+    const list = await getRecent();
+    box.innerHTML = list.length
+      ? list.map((r, i) => `<button data-recent="${i}">${PC.esc(r.name)}<small>${new Date(r.when).toLocaleDateString()}</small></button>`).join('')
+      : '<div class="dd-label">No recent boards yet</div>';
+  }
+  async function openRecent(i) {
+    const list = await getRecent();
+    const r = list[i];
+    if (!r || !okToDiscard()) return;
+    try {
+      let perm = await r.handle.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') perm = await r.handle.requestPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') return;
+      const f = await r.handle.getFile();
+      load(await f.text(), f.name, r.handle, f.lastModified);
+      addRecent(r.handle);
+    } catch (err) {
+      alert(`Could not open "${r.name}". It may have been moved, renamed or deleted. Use Open to find it.`);
+      list.splice(i, 1);
+      kvSet('recent', list);
+    }
   }
   function markSaved(name) {
     st().fileName = name;
@@ -90,7 +127,17 @@
       try {
         let perm = await h.queryPermission({ mode: 'readwrite' });
         if (perm !== 'granted') perm = await h.requestPermission({ mode: 'readwrite' });
-        if (perm === 'granted') { await writeHandle(h); markSaved(stripExt(h.name)); return; }
+        if (perm === 'granted') {
+          // Was the file changed somewhere else (another computer, through OneDrive) since we opened it?
+          const onDisk = await h.getFile();
+          if (st().fileStamp && onDisk.lastModified > st().fileStamp + 2000) {
+            const when = new Date(onDisk.lastModified).toLocaleString();
+            if (!confirm(`"${h.name}" was changed on ${when}, after you opened it here. It may have been edited on another computer.\n\nOK: replace it with this version.\nCancel: keep both, and save this version as a new file.`)) return saveAs();
+          }
+          await writeHandle(h);
+          markSaved(stripExt(h.name));
+          return;
+        }
       } catch (err) { console.warn(err); }
     }
     return saveAs();
@@ -103,6 +150,7 @@
         await writeHandle(h);
         st().fileHandle = h;
         markSaved(stripExt(h.name));
+        addRecent(h);
       } catch (err) { if (err.name !== 'AbortError') alert('Could not save: ' + err.message); }
       return;
     }
@@ -113,12 +161,14 @@
   function okToDiscard() {
     return !st().dirty || confirm('This board has changes that are not saved to a file. Continue and lose them?');
   }
-  function load(text, name, handle) {
+  function load(text, name, handle, stamp) {
     let d;
     try { d = PC.normalizeDoc(JSON.parse(text)); } catch (err) { alert('Could not open this file: ' + err.message); return; }
     st().doc = d;
     st().sel.clear(); st().selLinks.clear();
     st().fileHandle = handle || null;
+    st().fileStamp = stamp || 0;
+    st().focus = null;
     st().fileName = stripExt(name);
     st().dirty = false;
     PC.clearHistory();
@@ -133,7 +183,8 @@
       try {
         const [h] = await window.showOpenFilePicker({ types: PICKER_TYPES, multiple: false });
         const f = await h.getFile();
-        load(await f.text(), f.name, h);
+        load(await f.text(), f.name, h, f.lastModified);
+        addRecent(h);
       } catch (err) { if (err.name !== 'AbortError') alert('Could not open: ' + err.message); }
       return;
     }
@@ -148,6 +199,8 @@
     st().doc = PC.newDoc();
     st().sel.clear(); st().selLinks.clear();
     st().fileHandle = null;
+    st().fileStamp = 0;
+    st().focus = null;
     st().fileName = 'Untitled';
     st().dirty = false;
     st().zoom = 1; st().panX = 0; st().panY = 0;
@@ -274,7 +327,7 @@
   }
   PC.toast = toast;
 
-  PC.IO = { save, saveAs, open, openFile, newBoard, restore, exportSvg, exportPng, printPdf, exportText, exportMarkdown, exportOpml };
+  PC.IO = { save, saveAs, open, openFile, newBoard, restore, fillRecentMenu, openRecent, exportSvg, exportPng, printPdf, exportText, exportMarkdown, exportOpml };
 
   window.addEventListener('beforeunload', (e) => {
     if (st().dirty && st().doc.notes.length) { e.preventDefault(); e.returnValue = ''; }

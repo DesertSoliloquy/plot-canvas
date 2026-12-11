@@ -12,6 +12,21 @@ Your board is kept in the browser between visits. Use **Save** (Ctrl+S) to write
 
 Press **?** in the top-right corner for every mouse and keyboard shortcut.
 
+## Using it away from home (OneDrive)
+
+`PlotCanvas.html` is the whole app in one file. Keep it in OneDrive next to your boards, and you can use it on any Windows PC.
+
+1. In File Explorer, open your **OneDrive** folder and make a folder called **Plot Canvas**.
+2. Copy `PlotCanvas.html` from this repository into it.
+3. Save your boards into that same folder (Save as… and choose OneDrive > Plot Canvas).
+4. On another PC that's signed in to your OneDrive, open that folder and double-click `PlotCanvas.html`, then Open your board.
+5. On a PC without OneDrive, go to onedrive.live.com, download `PlotCanvas.html` and your `.pcanvas` board, and open them. When you're done, Save and upload the board back to OneDrive.
+
+Things to know:
+- **Recent ▾** lists the boards you opened or saved in this browser, for quick reopening.
+- If a board was changed on another computer after you opened it, Plot Canvas warns you before saving over it, and lets you save your version as a separate file instead.
+- Each computer's browser keeps its own unsaved copy. To move work between computers, Save to the file in OneDrive.
+
 ## What it does
 
 - Double-click anywhere to make a note. Drag notes to move them.
@@ -48,3 +63,4 @@ Press **?** in the top-right corner for every mouse and keyboard shortcut.
 - `js/inspector.js`: the Format panel.
 - `js/io.js`: saving, opening, autosave, export.
 - `js/main.js`: start-up and toolbar.
+- `PlotCanvas.html`: the single-file build. Rebuild it with `node tools/build-single.js` after changing the source files.

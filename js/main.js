@@ -73,6 +73,13 @@
       b.closest('.dropdown').classList.remove('open');
       PC.Story.newTypedNote('beat', b.dataset.beat);
     });
+    PC.$('#recentDrop > button').addEventListener('click', () => PC.IO.fillRecentMenu());
+    PC.$('#recentMenu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-recent]');
+      if (!b) return;
+      PC.$('#recentDrop').classList.remove('open');
+      PC.IO.openRecent(+b.dataset.recent);
+    });
     PC.Story.initArc();
     PC.Inspector.init();
     PC.initInteract();

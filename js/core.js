@@ -99,7 +99,7 @@ window.PC = window.PC || {};
     selLinks: new Set(),  // selected connection ids
     editing: null,        // id of the note/shape being edited
     zoom: 1, panX: 0, panY: 0,
-    fileHandle: null, fileName: 'Untitled', dirty: false,
+    fileHandle: null, fileStamp: 0, fileName: 'Untitled', dirty: false,
     moveMode: false, dropTarget: null, focus: null,
     search: { q: '', hits: [], i: -1 },
     inspectorOpen: true,
