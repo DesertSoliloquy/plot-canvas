@@ -14,10 +14,17 @@
   function makeNote(n) {
     const el = document.createElement('div');
     el.dataset.id = n.id;
+    el._tag = document.createElement('div');
+    el._tag.className = 'kind-wrap';
+    el.appendChild(el._tag);
     const body = document.createElement('div');
     body.className = 'body';
     body.spellcheck = true;
     el.appendChild(body);
+    el._body = body;
+    el._details = document.createElement('div');
+    el._details.className = 'details-wrap';
+    el.appendChild(el._details);
     const rz = document.createElement('div');
     rz.className = 'rz rz-w';
     rz.title = 'Drag to set width (double-click to fit text)';
@@ -25,6 +32,7 @@
     return el;
   }
 
+  let focus = null;
   function updateNote(el, n) {
     const st = PC.state;
     const s = PC.styleOf(n);
@@ -38,6 +46,8 @@
     if (st.search.hits.includes(n.id)) cls.push('match');
     if (st.search.hits[st.search.i] === n.id) cls.push('match-current');
     if (n.stack) cls.push('stacked');
+    if (n.kind) cls.push('kind-' + n.kind);
+    if (focus && !focus.has(n.id)) cls.push('unfocused');
     el.className = cls.join(' ');
     el.style.left = n.x + 'px';
     el.style.top = n.y + 'px';
@@ -63,7 +73,10 @@
       const old = el.querySelector('svg.outline');
       if (old) old.remove();
     }
-    const body = el.firstChild;
+    const dec = PC.Story ? PC.Story.decor(n) : { tag: '', details: '' };
+    if (el._tag._html !== dec.tag) { el._tag.innerHTML = dec.tag; el._tag._html = dec.tag; }
+    if (el._details._html !== dec.details) { el._details.innerHTML = dec.details; el._details._html = dec.details; }
+    const body = el._body;
     const html = n.img ? `<img src="${n.img}" alt="" draggable="false">` + (n.html ? `<div class="caption">${n.html}</div>` : '') : n.html;
     if (st.editing !== n.id && el._html !== html) {
       body.innerHTML = html;
@@ -193,19 +206,21 @@
       const ca = { x: ra.x + ra.w / 2, y: ra.y + ra.h / 2 }, cb = { x: rb.x + rb.w / 2, y: rb.y + rb.h / 2 };
       const p1 = clip(ra, cb.x, cb.y), p2 = clip(rb, ca.x, ca.y);
       const sel = !forExport && st.selLinks.has(l.id);
+      const dim = !forExport && st.focus && l.a !== st.focus && l.b !== st.focus && PC.getNote(st.focus);
       const arrow = l.arrow || 'none';
       const dotted = (l.line || (arrow === 'none' ? 'dotted' : 'solid')) === 'dotted';
       const m = sel ? 'pc-arrow-sel' : 'pc-arrow';
       const ms = arrow === 'start' || arrow === 'both' ? ` marker-start="url(#${m})"` : '';
       const me = arrow === 'end' || arrow === 'both' ? ` marker-end="url(#${m})"` : '';
       const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} L${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-      out += `<path class="link-line${dotted ? ' dotted' : ''}${sel ? ' sel' : ''}" d="${d}"${ms}${me}/>`;
-      if (!forExport) out += `<path class="link-hit" data-link="${l.id}" d="${d}"/>`;
-      if (l.label) {
+      out += `<path class="link-line${dotted ? ' dotted' : ''}${sel ? ' sel' : ''}${dim ? ' unfocused' : ''}" d="${d}"${ms}${me}/>`;
+      if (!forExport) out += `<path class="link-hit" data-link="${l.id}" d="${d}">${l.notes ? `<title>${PC.esc(l.notes)}</title>` : ''}</path>`;
+      const text = (l.label || '') + (l.notes ? ' ✎' : '');
+      if (text) {
         const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
         let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
         if (ang > 90) ang -= 180; else if (ang < -90) ang += 180;
-        out += `<text class="link-label${sel ? ' sel' : ''}" ${forExport ? '' : `data-link="${l.id}" `}x="${mx.toFixed(1)}" y="${my.toFixed(1)}" dy="-5" text-anchor="middle" transform="rotate(${ang.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})">${PC.esc(l.label)}</text>`;
+        out += `<text class="link-label${sel ? ' sel' : ''}${dim ? ' unfocused' : ''}" ${forExport ? '' : `data-link="${l.id}" `}x="${mx.toFixed(1)}" y="${my.toFixed(1)}" dy="-5" text-anchor="middle" transform="rotate(${ang.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})">${PC.esc(text.trim())}</text>`;
       }
     }
     return out;
@@ -244,6 +259,9 @@
     PC.$world.className = 'pc-world font-' + (set.font || 'sans');
     PC.$world.style.setProperty('--pc-bg', set.background);
     sync(PC.$shapes, shapeEls, doc.shapes, makeShape, updateShape);
+    focus = PC.Story ? PC.Story.focusSet() : null;
+    PC.$('#focusBadge').hidden = !focus;
+    if (focus) PC.$('#focusName').textContent = PC.Story.title(PC.getNote(st.focus));
     sync(PC.$notes, noteEls, doc.notes, makeNote, updateNote);
     PC.layout();
     PC.applyView();
@@ -252,6 +270,7 @@
     PC.$('#hint').hidden = nNotes > 0 || doc.shapes.length > 0;
     PC.$('#modeBadge').hidden = !st.moveMode;
     if (PC.Inspector) PC.Inspector.sync();
+    if (PC.Story && !PC.$('#arcView').hidden) PC.Story.drawArc();
   };
 
   /** Bounding box of everything on the board, in board units. */

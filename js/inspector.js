@@ -5,6 +5,7 @@
   const SWATCHES = ['', '#ffffff', '#fff1a8', '#ffd9a8', '#f9d3de', '#e4d4f4', '#d8e7f7', '#d3eed4', '#e8e2d4', '#3a3a3a'];
 
   const html = `
+  <section class="sec story" id="storyPanel" hidden></section>
   <section class="sec" data-show="notes">
     <h3>Text</h3>
     <div class="row btns">
@@ -44,7 +45,9 @@
 
   <section class="sec" data-show="links">
     <h3>Connection</h3>
-    <label class="row">Label <input type="text" id="lLabel" placeholder="e.g. kills, loves, hides from"></label>
+    <label class="row">Label <input type="text" id="lLabel" list="dl-rel" placeholder="e.g. kills, loves"></label>
+    <datalist id="dl-rel">${['kills', 'wants dead', 'suspects', 'loves', 'hates', 'blackmails', 'lies to', 'is hiding', 'owes money to', 'married to', 'sibling of', 'parent of', 'works for', 'alibi for', 'witnessed', 'framed', 'leads to', 'causes', 'reveals'].map((x) => `<option value="${x}">`).join('')}</datalist>
+    <div class="field long"><label for="lNotes">Details (method, motive, what happened)</label><textarea id="lNotes" rows="4"></textarea></div>
     <label class="row">Arrows
       <select id="lArrow"><option value="none">None</option><option value="end">One way →</option><option value="start">Other way ←</option><option value="both">Both ways ↔</option></select></label>
     <label class="row">Line
@@ -76,6 +79,7 @@
   function init() {
     const root = PC.$('#inspector');
     root.innerHTML = html;
+    PC.Story.initPanel();
     root.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.toggle;
       const n = PC.selectedNotes()[0];
@@ -105,6 +109,7 @@
 
     $('lLabel').addEventListener('change', (e) => PC.setLinkProps({ label: e.target.value.trim() }));
     $('lLabel').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); PC.$vp.focus(); } });
+    $('lNotes').addEventListener('change', (e) => PC.setLinkProps({ notes: e.target.value.trim() || undefined }));
     $('lArrow').addEventListener('change', (e) => PC.setLinkProps({ arrow: e.target.value }));
     $('lLine').addEventListener('change', (e) => PC.setLinkProps({ line: e.target.value || undefined }));
 
@@ -144,6 +149,7 @@
     const notes = PC.selectedNotes(), shapes = PC.selectedShapes(), links = PC.selectedLinks();
     root.querySelectorAll('[data-show]').forEach((el) => {
       const w = el.dataset.show;
+      if (!w) return;
       el.hidden = !(w === 'always' || (w === 'notes' && notes.length) || (w === 'shapes' && shapes.length) || (w === 'links' && links.length) || (w === 'none' && !notes.length && !shapes.length && !links.length));
     });
     if (notes.length) {
@@ -178,7 +184,9 @@
       setVal('lLabel', l.label || '');
       setVal('lArrow', l.arrow || 'none');
       setVal('lLine', l.line || '');
+      setVal('lNotes', l.notes || '');
     }
+    PC.Story.syncPanel();
     const d = st().doc.settings;
     setVal('dBg', hex(d.background, '#fbf8f1'));
     setVal('dFont', d.font || 'sans');

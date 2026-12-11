@@ -35,6 +35,11 @@
     zoomOut: () => PC.setZoom(PC.state.zoom / 1.2),
     zoomReset: () => PC.zoomReset(),
     zoomFit: () => PC.zoomFit(),
+    newCharacter: () => PC.Story.newTypedNote('character'),
+    newScene: () => PC.Story.newTypedNote('scene'),
+    openArc: () => PC.Story.openArc(),
+    exportBible: () => PC.Story.exportBible(),
+    clearFocus: () => PC.Story.focusOn(null),
   };
   PC.commands = commands;
 
@@ -61,6 +66,14 @@
     PC.$('#zoomSlider').addEventListener('input', (e) => PC.setZoom(+e.target.value / 100));
     PC.$('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.IO.openFile(f); e.target.value = ''; });
 
+    PC.$('#beatMenu').innerHTML = Object.keys(PC.Story.BEATS).map((b) => `<button data-beat="${PC.esc(b)}"><i style="background:${PC.Story.BEATS[b][0]}"></i>${PC.esc(b)}</button>`).join('');
+    PC.$('#beatMenu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-beat]');
+      if (!b) return;
+      b.closest('.dropdown').classList.remove('open');
+      PC.Story.newTypedNote('beat', b.dataset.beat);
+    });
+    PC.Story.initArc();
     PC.Inspector.init();
     PC.initInteract();
     PC.toggleInspector(window.innerWidth > 900);

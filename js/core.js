@@ -73,6 +73,7 @@ window.PC = window.PC || {};
     format: 'plot-canvas', version: 1,
     settings: { background: '#fbf8f1', font: 'sans', snap: false },
     notes: [], shapes: [], links: [], styles: PC.defaultStyles(),
+    customFields: {},
   });
 
   /** Fill in anything missing from a loaded file. */
@@ -83,6 +84,7 @@ window.PC = window.PC || {};
     d.shapes = Array.isArray(d.shapes) ? d.shapes : [];
     d.links = Array.isArray(d.links) ? d.links : [];
     d.styles = Array.isArray(d.styles) ? d.styles : base.styles;
+    d.customFields = d.customFields && typeof d.customFields === 'object' ? d.customFields : {};
     d.format = 'plot-canvas';
     d.version = 1;
     for (const n of d.notes) { n.style = n.style || {}; if (n.html == null) n.html = ''; }
@@ -98,7 +100,7 @@ window.PC = window.PC || {};
     editing: null,        // id of the note/shape being edited
     zoom: 1, panX: 0, panY: 0,
     fileHandle: null, fileName: 'Untitled', dirty: false,
-    moveMode: false, dropTarget: null,
+    moveMode: false, dropTarget: null, focus: null,
     search: { q: '', hits: [], i: -1 },
     inspectorOpen: true,
   };

@@ -280,7 +280,7 @@
       else if (PC.selectedLinks().length === 1) { e.preventDefault(); PC.editLinkLabel(PC.selectedLinks()[0].id); }
       return;
     }
-    if (k === 'Escape') { st().sel.clear(); st().selLinks.clear(); st().moveMode = false; PC.render(); return; }
+    if (k === 'Escape') { st().sel.clear(); st().selLinks.clear(); st().moveMode = false; st().focus = null; PC.render(); return; }
     if (k === 'm' || k === 'M') { st().moveMode = !st().moveMode; PC.render(); return; }
     if (k === 'n' || k === 'N') { e.preventDefault(); PC.newNoteInView(); return; }
     const dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -366,7 +366,8 @@
   };
   PC.runSearch = function (q) {
     q = q.trim().toLowerCase();
-    const hits = q ? doc().notes.filter((n) => PC.htmlToText(n.html).toLowerCase().includes(q)).map((n) => n.id) : [];
+    const hay = (n) => (PC.htmlToText(n.html) + ' ' + PC.Story.fieldText(n)).toLowerCase();
+    const hits = q ? doc().notes.filter((n) => hay(n).includes(q)).map((n) => n.id) : [];
     st().search = { q, hits, i: hits.length ? 0 : -1 };
     showHit();
   };
@@ -431,6 +432,7 @@
       label: { none: 'No border', square: 'Square', rounded: 'Rounded', pill: 'Pill', cloud: 'Cloud', dashed: 'Dashed' }[b],
       action: () => PC.applyStyle(b === 'none' ? { borderWidth: 0 } : { borderShape: b, borderWidth: Math.max(1, PC.styleOf(notes[0]).borderWidth) }),
     }));
+    const textNotes = notes.filter((x) => !x.img);
     const items = [
       { label: 'New note here', key: 'Double-click', action: () => PC.createNoteAt(p.x, p.y) },
       { label: 'New background shape', action: () => PC.addShape() },
@@ -440,6 +442,16 @@
       { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copySelection() },
       { label: 'Paste', key: 'Ctrl+V', disabled: !PC.clip, action: () => PC.pasteClip(PC.clip.json, p) },
       { label: 'Duplicate', key: 'Ctrl+D', disabled: !n && !shapes.length, action: PC.duplicate },
+      '-',
+      { label: 'Make into', disabled: !textNotes.length, sub: [
+        { label: 'Character', check: textNotes.every((x) => x.kind === 'character'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'character') },
+        { label: 'Plot beat', check: textNotes.every((x) => x.kind === 'beat'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'beat') },
+        { label: 'Scene', check: textNotes.every((x) => x.kind === 'scene'), action: () => PC.Story.setKind(textNotes.map((x) => x.id), 'scene') },
+        '-',
+        { label: 'Plain note', action: () => PC.Story.setKind(textNotes.map((x) => x.id), '') },
+      ] },
+      { label: 'Focus on its connections', disabled: n !== 1, action: () => PC.Story.focusOn(notes[0].id) },
+      { label: 'Show everything', disabled: !st().focus, action: () => PC.Story.focusOn(null) },
       '-',
       { label: 'Apply note style', disabled: !n, sub: doc().styles.map((s) => ({ label: s.name, action: () => PC.applyNamedStyle(s.id) })).concat(['-', { label: 'Plain (clear style)', action: () => PC.change(() => notes.forEach((x) => { x.style = {}; })) }]) },
       { label: 'Border', disabled: !n, sub: borderSub },

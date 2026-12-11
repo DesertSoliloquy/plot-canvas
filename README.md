@@ -26,6 +26,16 @@ Press **?** in the top-right corner for every mouse and keyboard shortcut.
 - Export: PDF (through the print dialog), PNG, SVG, plain text, Markdown, and OPML for importing into Scrivener.
 - Undo and redo for everything.
 
+### Novel tools
+
+- **Characters, plot beats and scenes.** Add them from **+ Story**, or right-click any note and choose **Make into**. Each gets a coloured tag on the board.
+- **Details in the Format panel.** Characters have role, age, appearance, personality, motive, method, secrets, alibi and notes. Plot beats have beat type, act, chapter, tension and what happens. Scenes have chapter, point of view, setting, when, goal, conflict and outcome. **+ Add a field** adds your own field to every note of that type on the board. Tick **Show details on the board** to see them under the name.
+- **Plot beats to choose from:** hook, inciting incident, setback, complication, twist, crisis, dark moment, climax, resolution; Act One turning point, midpoint, Act Two turning point; and for mysteries the crime, body discovered, clue, red herring, suspect interview, second crime, sleuth in danger, reveal and confession. You can also type your own.
+- **Connections with details.** Select a line to give it a label (kills, suspects, blackmails…) and notes such as the method and motive. A ✎ on the line means it has notes; hover to read them.
+- **Focus.** Right-click a note and choose **Focus on its connections** to fade everything else. Esc shows everything again.
+- **Story arc.** Plots your beats by tension, act by act. Drag a dot up or down to change its tension.
+- **Story bible export.** Export > Story bible writes your characters, plot, scenes and relationships to one Markdown file.
+
 ## Files
 
 - `index.html`: the page. The board's own styles are inline here so exports can reuse them.
@@ -34,6 +44,7 @@ Press **?** in the top-right corner for every mouse and keyboard shortcut.
 - `js/render.js`: draws notes, shapes and lines.
 - `js/commands.js`: actions such as connect, align, stack, copy and paste.
 - `js/interact.js`: mouse, keyboard, zoom, search, right-click menu.
+- `js/story.js`: note types, detail fields, focus, story arc, story bible.
 - `js/inspector.js`: the Format panel.
 - `js/io.js`: saving, opening, autosave, export.
 - `js/main.js`: start-up and toolbar.
