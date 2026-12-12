@@ -9,7 +9,8 @@ window.PC = window.PC || {};
   PC.esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   PC.$ = (sel, root) => (root || document).querySelector(sel);
 
-  const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P']);
+  const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P', 'A']);
+  PC.safeHref = (h) => /^(https?:|mailto:|file:)/i.test((h || '').trim());
   /** Keep only simple inline formatting from note HTML. */
   PC.sanitize = function (html) {
     const t = document.createElement('template');
@@ -20,13 +21,32 @@ window.PC = window.PC || {};
         if (ch.nodeType !== 1) { ch.remove(); continue; }
         walk(ch);
         if (!ALLOWED.has(ch.tagName)) ch.replaceWith(...ch.childNodes);
-        else for (const a of [...ch.attributes]) ch.removeAttribute(a.name);
+        else {
+          const href = ch.tagName === 'A' ? ch.getAttribute('href') : null;
+          for (const a of [...ch.attributes]) ch.removeAttribute(a.name);
+          if (ch.tagName === 'A') {
+            if (PC.safeHref(href)) { ch.setAttribute('href', href.trim()); ch.setAttribute('target', '_blank'); ch.setAttribute('title', (PC.hrefForPeople ? PC.hrefForPeople(href.trim()) : href.trim()) + ' (click to open)'); }
+            else ch.replaceWith(...ch.childNodes);
+          }
+        }
       }
     };
     walk(t.content);
     const d = document.createElement('div');
     d.appendChild(t.content);
     return d.innerHTML;
+  };
+
+  /** Turn what someone typed or pasted into a link address: web page, file path or network path. */
+  PC.normalizeUrl = function (v) {
+    let s = (v || '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!s) return '';
+    if (/^[a-zA-Z]:[\\/]/.test(s)) return 'file:///' + encodeURI(s.replace(/\\/g, '/'));
+    if (/^\\\\/.test(s)) return 'file:' + encodeURI(s.replace(/\\/g, '/'));
+    if (/^(https?:|mailto:|file:)/i.test(s)) return s;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return ''; // other schemes (javascript: and the like) are not allowed
+    if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s)) return 'mailto:' + s;
+    return 'https://' + s;
   };
 
   /** Note HTML to plain text, keeping line breaks. */
@@ -88,6 +108,7 @@ window.PC = window.PC || {};
     d.format = 'plot-canvas';
     d.version = 1;
     for (const n of d.notes) { n.style = n.style || {}; if (n.html == null) n.html = ''; }
+    if (PC.Story) PC.Story.migrateArc(d);
     const ids = new Set(d.notes.map((n) => n.id));
     d.links = d.links.filter((l) => ids.has(l.a) && ids.has(l.b));
     return d;
@@ -125,7 +146,15 @@ window.PC = window.PC || {};
     redoStack.length = 0;
   };
   /** Run a mutation as one undoable step, then redraw and autosave. */
-  PC.change = function (fn) {
+  PC.isLocked = () => !!(PC.state.doc.settings && PC.state.doc.settings.locked);
+  /** True (and a reminder shown) when the board is locked against changes. */
+  PC.guardLocked = function () {
+    if (!PC.isLocked()) return false;
+    PC.toast && PC.toast('This board is locked. Click Locked on the toolbar to unlock it.');
+    return true;
+  };
+  PC.change = function (fn, opts) {
+    if (!(opts && opts.evenIfLocked) && PC.guardLocked()) { PC.render(); return; }
     const snap = PC.snapshot();
     fn();
     PC.pushUndo(snap);
@@ -146,12 +175,14 @@ window.PC = window.PC || {};
   }
   PC.undo = function () {
     if (PC.state.editing) PC.endEdit();
+    if (PC.guardLocked()) return;
     if (!undoStack.length) return;
     redoStack.push(PC.snapshot());
     restore(undoStack.pop());
   };
   PC.redo = function () {
     if (PC.state.editing) PC.endEdit();
+    if (PC.guardLocked()) return;
     if (!redoStack.length) return;
     undoStack.push(PC.snapshot());
     restore(redoStack.pop());

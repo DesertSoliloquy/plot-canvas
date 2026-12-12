@@ -18,6 +18,7 @@
       <button data-align="center" title="Centre">≡</button>
       <button data-align="right" title="Align right">⯈</button>
     </div>
+    <div class="row"><button data-cmd="addLink" class="wide" title="While typing in a note, select words and click this (or press Ctrl+K)">🔗 Add link to selected words…</button></div>
     <label class="row">Size <input type="number" id="fFontSize" min="6" max="120" step="1"></label>
     <label class="row">Text colour <input type="color" id="fColor"></label>
     <div class="row">Fill <span class="swatches" id="fFillSw"></span><input type="color" id="fFill" title="Custom fill colour"></div>
@@ -58,6 +59,7 @@
     <h3>Note styles</h3>
     <div id="styleList" class="stylelist"></div>
     <button id="saveStyle" class="wide">Save this note's look as a style…</button>
+    <div class="row two"><button data-cmd="exportStyles" title="Save your styles to a file you can import into other boards">Export styles…</button><button data-cmd="importStyles" title="Bring in styles from a styles file or another board">Import styles…</button></div>
   </section>
 
   <section class="sec" data-show="always">
@@ -193,6 +195,33 @@
     setVal('dSnap', d.snap);
   }
 
+  function exportStyles() {
+    const data = { format: 'plot-canvas-styles', version: 1, styles: st().doc.styles };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    a.download = 'My note styles.pcstyles';
+    document.body.appendChild(a); a.click(); a.remove();
+    PC.toast(`Exported ${data.styles.length} styles. Use Import styles in another board to bring them in.`);
+  }
+  async function importStyles(file) {
+    let list;
+    try {
+      const d = JSON.parse(await file.text());
+      list = Array.isArray(d.styles) ? d.styles : null;
+    } catch (_) { list = null; }
+    if (!list || !list.length) { alert('No note styles found in that file. Choose a .pcstyles file or a .pcanvas board.'); return; }
+    let added = 0, replaced = 0;
+    PC.change(() => {
+      for (const s of list) {
+        if (!s || !s.name || typeof s.style !== 'object') continue;
+        const same = st().doc.styles.find((x) => x.name.toLowerCase() === String(s.name).toLowerCase());
+        if (same) { same.style = Object.assign({}, s.style); replaced++; }
+        else { st().doc.styles.push({ id: PC.uid(), name: String(s.name), style: Object.assign({}, s.style) }); added++; }
+      }
+    });
+    if (!PC.isLocked()) PC.toast(`Imported styles: ${added} new, ${replaced} updated.`);
+  }
+
   function focusLinkLabel() {
     if (!st().inspectorOpen) PC.toggleInspector(true);
     const i = $('lLabel');
@@ -200,5 +229,5 @@
     i.select();
   }
 
-  PC.Inspector = { init, sync, focusLinkLabel };
+  PC.Inspector = { init, sync, focusLinkLabel, exportStyles, importStyles };
 })(window.PC);

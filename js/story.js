@@ -88,8 +88,9 @@
   }
   /** Extra HTML shown on the board above/below a typed note's text. */
   function decor(n) {
-    if (!KINDS[n.kind]) return { tag: '', details: '' };
-    const tag = `<div class="kind-tag" style="background:${kindColor(n)}">${PC.esc(tagText(n))}</div>`;
+    const badge = n.arcPos > 0 ? `<span class="arc-pos" title="Place ${n.arcPos} on the story arc">${n.arcPos}</span>` : '';
+    if (!KINDS[n.kind]) return { tag: badge, details: '' };
+    const tag = badge + `<div class="kind-tag" style="background:${kindColor(n)}">${PC.esc(tagText(n))}</div>`;
     let details = '';
     if (n.showDetails) {
       const skip = { role: 1, beat: 1, act: 1, chapter: 1 };
@@ -110,7 +111,9 @@
         n.fields = n.fields || {};
         if (!n.style || !Object.keys(n.style).length || n.autoStyle) { n.style = Object.assign({}, KINDS[kind].style); n.autoStyle = true; }
         restyleBeat(n);
+        if (kind === 'beat' && !(n.arcPos > 0)) n.arcPos = 1e6; // goes to the end of the arc
       }
+      compactArc();
     });
   }
   function restyleBeat(n) {
@@ -147,6 +150,7 @@
     const snap = PC.snapshot();
     const n = PC.addNote(p.x - 40 + Math.random() * 40, p.y - 20 + Math.random() * 40, { style: KINDS[kind].style });
     n.kind = kind; n.autoStyle = true; n.fields = {};
+    if (kind === 'beat') { n.arcPos = 1e6; compactArc(); }
     if (preset) { n.fields.beat = preset; if (BEATS[preset]) n.fields.tension = String(BEATS[preset][1]); restyleBeat(n); }
     st().sel = new Set([n.id]); st().selLinks.clear();
     PC.render();
@@ -158,6 +162,9 @@
   function panelHtml(n) {
     const kinds = [['', 'Plain note'], ['character', 'Character'], ['beat', 'Plot beat'], ['scene', 'Scene']];
     let h = `<h3>Story</h3><label class="row">Type <select id="kKind">${kinds.map(([v, l]) => `<option value="${v}"${(n.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    const k = arcCount() + (n.arcPos > 0 ? 0 : 1);
+    h += `<div class="row arcrow">Story arc place <span><input type="number" id="kArc" min="1" max="${k}" placeholder="none"> <small>of ${k}</small></span></div>`;
+    if (n.arcPos > 0) h += `<button id="kArcOff" class="linkish">Take it off the arc</button>`;
     if (!KINDS[n.kind]) return h + '<p class="tip">Make this note a character, plot beat or scene to give it details.</p>';
     for (const f of fieldsFor(n.kind)) {
       const id = 'kf-' + f.key;
@@ -180,9 +187,11 @@
     const n = notes.length === 1 && !PC.selectedShapes().length ? notes[0] : null;
     box.hidden = !n;
     if (!n) { panelSig = ''; return; }
-    const sig = n.id + '|' + (n.kind || '') + '|' + fieldsFor(n.kind).map((f) => f.key).join(',');
+    const sig = n.id + '|' + (n.kind || '') + '|' + fieldsFor(n.kind).map((f) => f.key).join(',') + '|' + (n.arcPos > 0) + arcCount();
     if (sig !== panelSig) { box.innerHTML = panelHtml(n); panelSig = sig; }
     box.querySelectorAll('[data-field]').forEach((el) => { if (document.activeElement !== el) el.value = F(n, el.dataset.field); });
+    const arc = box.querySelector('#kArc');
+    if (arc && document.activeElement !== arc) arc.value = n.arcPos > 0 ? n.arcPos : '';
     const show = box.querySelector('#kShow');
     if (show) show.checked = !!n.showDetails;
   }
@@ -193,6 +202,7 @@
       const n = cur();
       if (!n) return;
       if (e.target.id === 'kKind') setKind([n.id], e.target.value);
+      else if (e.target.id === 'kArc') placeAt(n.id, e.target.value === '' ? null : parseInt(e.target.value, 10));
       else if (e.target.id === 'kShow') PC.change(() => { n.showDetails = e.target.checked; });
       else if (e.target.dataset.field) {
         let v = e.target.value.trim();
@@ -206,6 +216,7 @@
     box.addEventListener('click', (e) => {
       const n = cur();
       if (!n) return;
+      if (e.target.id === 'kArcOff') { placeAt(n.id, null); return; }
       if (e.target.id === 'kAddField') {
         const label = prompt(`Name of the new field (it is added to every ${KINDS[n.kind].label.toLowerCase()} on this board):`);
         if (label && label.trim()) addCustomField(n.kind, label.trim());
@@ -232,18 +243,48 @@
     return set;
   }
 
-  // ---------- story arc view ----------
-  function arcOrder() {
-    const beats = doc().notes.filter((n) => n.kind === 'beat');
-    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
-    return beats.sort((a, b) => {
-      const aa = num(F(a, 'act')), ab = num(F(b, 'act'));
-      if (aa != null && ab != null && aa !== ab) return aa - ab;
-      const ca = num(F(a, 'chapter')), cb = num(F(b, 'chapter'));
-      if (ca != null && cb != null && ca !== cb) return ca - cb;
-      return a.x - b.x || a.y - b.y;
+  // ---------- story arc positions ----------
+  // Any note can hold a place on the story arc (n.arcPos = 1, 2, 3…). Places are always kept
+  // numbered 1..k with no gaps; putting a note at a place moves the others along.
+  const placed = () => doc().notes.filter((n) => n.arcPos > 0).sort((a, b) => a.arcPos - b.arcPos || (a.x - b.x));
+  function compactArc(d) {
+    const list = (d || doc()).notes.filter((n) => n.arcPos > 0).sort((a, b) => a.arcPos - b.arcPos || (a.x - b.x));
+    let changed = false;
+    list.forEach((n, i) => { if (n.arcPos !== i + 1) { n.arcPos = i + 1; changed = true; } });
+    for (const n of (d || doc()).notes) if (n.arcPos != null && !(n.arcPos > 0)) { delete n.arcPos; changed = true; }
+    return changed;
+  }
+  /** Put a note at a place on the arc (1-based), or take it off with pos = null. Others renumber. */
+  function placeAt(id, pos) {
+    PC.change(() => {
+      const list = placed().filter((n) => n.id !== id);
+      const n = PC.getNote(id);
+      if (!n) return;
+      if (pos == null || pos === '' || !(pos > 0)) delete n.arcPos;
+      else list.splice(PC.clamp(Math.round(pos), 1, list.length + 1) - 1, 0, n);
+      list.forEach((m, i) => { m.arcPos = i + 1; });
+      if (n.arcPos > 0 && !list.includes(n)) delete n.arcPos;
     });
   }
+  const arcCount = () => placed().length;
+  /** Older boards: give existing plot beats places in their old order (act, chapter, board position). */
+  function migrateArc(d) {
+    if (d.arcMigrated) return;
+    d.arcMigrated = true;
+    if (d.notes.some((n) => n.arcPos > 0)) return;
+    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+    const G = (n, k) => ((n.fields || {})[k] || '').toString().trim();
+    d.notes.filter((n) => n.kind === 'beat').sort((a, b) => {
+      const aa = num(G(a, 'act')), ab = num(G(b, 'act'));
+      if (aa != null && ab != null && aa !== ab) return aa - ab;
+      const ca = num(G(a, 'chapter')), cb = num(G(b, 'chapter'));
+      if (ca != null && cb != null && ca !== cb) return ca - cb;
+      return a.x - b.x || a.y - b.y;
+    }).forEach((n, i) => { n.arcPos = i + 1; });
+  }
+
+  // ---------- story arc view ----------
+  const arcOrder = placed;
   function smoothPath(pts) {
     if (!pts.length) return '';
     let d = `M${pts[0].x},${pts[0].y}`;
@@ -256,11 +297,13 @@
     return d;
   }
   let arcDrag = null;
+  let arcGeom = null;
   function drawArc() {
     const view = PC.$('#arcView');
     const svg = view.querySelector('svg');
     const beats = arcOrder();
-    const W = Math.max(view.clientWidth, 120 * beats.length + 120), H = view.clientHeight - 54;
+    const scroll = view.querySelector('.arc-scroll');
+    const W = Math.max(scroll.clientWidth, 120 * beats.length + 160), H = scroll.clientHeight - 4;
     svg.setAttribute('width', W); svg.setAttribute('height', H);
     const top = 50, bottom = H - 110, left = 70, right = W - 130;
     const yOf = (t) => bottom - ((t - 1) / 9) * (bottom - top);
@@ -269,11 +312,15 @@
       const t = parseFloat(F(n, 'tension'));
       return { n, x: Math.round(beats.length > 1 ? left + i * step : (left + right) / 2), y: Math.round(yOf(isNaN(t) ? 5 : PC.clamp(t, 1, 10))), unset: isNaN(t) };
     });
+    // while dragging sideways, show the dot following the pointer
+    if (arcDrag && arcDrag.mode === 'x' && arcDrag.px != null) {
+      const p = pts.find((q) => q.n.id === arcDrag.id);
+      if (p) p.x = Math.round(arcDrag.px);
+    }
     let s = '';
-    // grid
     for (let t = 1; t <= 10; t++) s += `<line x1="${left - 20}" x2="${right + 20}" y1="${yOf(t)}" y2="${yOf(t)}" class="grid${t % 5 === 0 ? ' major' : ''}"/><text x="${left - 30}" y="${yOf(t) + 4}" class="axis">${t}</text>`;
     s += `<text x="16" y="${(top + bottom) / 2}" class="axis-title" transform="rotate(-90 16 ${(top + bottom) / 2})">Tension</text>`;
-    // act bands
+    // act bands, where neighbouring notes share an act
     let i = 0;
     while (i < pts.length) {
       const act = F(pts[i].n, 'act');
@@ -281,26 +328,43 @@
       while (j + 1 < pts.length && F(pts[j + 1].n, 'act') === act) j++;
       if (act) {
         const x1 = (i === 0 ? left - 30 : (pts[i - 1].x + pts[i].x) / 2), x2 = (j === pts.length - 1 ? right + 30 : (pts[j].x + pts[j + 1].x) / 2);
-        s += `<rect x="${x1}" y="${top - 30}" width="${x2 - x1}" height="${bottom - top + 40}" class="act act${act.replace(/\W/g, '')}"/><text x="${x1 + 8}" y="${top - 14}" class="act-label">Act ${PC.esc(act)}</text>`;
+        s += `<rect x="${x1}" y="${top - 30}" width="${Math.max(0, x2 - x1)}" height="${bottom - top + 40}" class="act act${act.replace(/\W/g, '')}"/><text x="${x1 + 8}" y="${top - 14}" class="act-label">Act ${PC.esc(act)}</text>`;
       }
       i = j + 1;
     }
-    s += `<path d="${smoothPath(pts)}" class="arc-line"/>`;
+    const linePts = arcDrag && arcDrag.mode === 'x' ? [...pts].sort((a, b) => a.x - b.x) : pts;
+    s += `<path d="${smoothPath(linePts)}" class="arc-line"/>`;
     for (const p of pts) {
       const c = kindColor(p.n);
       const name = title(p.n);
       const short = name.length > 22 ? name.slice(0, 21) + '…' : name;
-      s += `<g class="beat" data-id="${p.n.id}">
+      const typeLabel = p.n.kind === 'beat' ? (F(p.n, 'beat') || 'Beat') : KINDS[p.n.kind] ? (p.n.kind === 'character' ? F(p.n, 'role') || 'Character' : KINDS[p.n.kind].label) : '';
+      s += `<g class="beat${arcDrag && arcDrag.id === p.n.id ? ' dragging' : ''}" data-id="${p.n.id}">
         <line x1="${p.x}" x2="${p.x}" y1="${p.y}" y2="${bottom + 8}" class="stem"/>
-        <circle cx="${p.x}" cy="${p.y}" r="9" fill="${p.unset ? '#fff' : c}" stroke="${c}" stroke-width="3"><title>${PC.esc(name)}\n${PC.esc(F(p.n, 'summary'))}\nDrag up or down to set tension. Click to find it on the board.</title></circle>
-        <text x="${p.x}" y="${p.y - 16}" class="beat-type" fill="${c}">${PC.esc(F(p.n, 'beat') || 'Beat')}</text>
-        <text x="${p.x}" y="${bottom + 26}" class="beat-name" transform="rotate(28 ${p.x} ${bottom + 26})">${PC.esc(short)}</text>
+        <circle cx="${p.x}" cy="${p.y}" r="9" fill="${p.unset ? '#fff' : c}" stroke="${c}" stroke-width="3"><title>${p.n.arcPos}. ${PC.esc(name)}\n${PC.esc(F(p.n, 'summary'))}\nDrag up or down for tension, left or right to move it along the arc. Click to find it on the board.</title></circle>
+        ${typeLabel ? `<text x="${p.x}" y="${p.y - 16}" class="beat-type" fill="${c}">${PC.esc(typeLabel)}</text>` : ''}
+        <text x="${p.x}" y="${bottom + 24}" class="beat-pos">${p.n.arcPos}</text>
+        <text x="${p.x}" y="${bottom + 40}" class="beat-name" transform="rotate(28 ${p.x} ${bottom + 40})">${PC.esc(short)}</text>
       </g>`;
     }
     svg.innerHTML = s;
+    arcGeom = { left, step, n: pts.length, bottom, top };
     view.querySelector('.arc-empty').hidden = beats.length > 0;
     view._yToT = (y) => PC.clamp(Math.round(1 + ((bottom - y) / (bottom - top)) * 9), 1, 10);
+    drawTray();
   }
+
+  /** The tray under the arc: every note that has no place yet. */
+  function drawTray() {
+    const tray = PC.$('#arcTray');
+    const filter = PC.$('#arcFilter').value;
+    const notes = doc().notes.filter((n) => !(n.arcPos > 0) && !n.img && (filter === 'all' || (filter === 'story' ? !!n.kind : n.kind === filter)));
+    const k = arcCount();
+    tray.innerHTML = notes.length
+      ? notes.map((n) => `<div class="chip" data-id="${n.id}" style="border-color:${KINDS[n.kind] ? kindColor(n) : '#c9c2b2'}" title="Click to choose its place, or drag it onto the arc">${PC.esc(title(n).slice(0, 40))}<button data-place="${n.id}" title="Put it at the end (place ${k + 1})">+</button></div>`).join('')
+      : '<span class="tray-empty">Every note here has a place on the arc.</span>';
+  }
+
   function openArc() {
     if (st().editing) PC.endEdit();
     PC.$('#arcView').hidden = false;
@@ -311,31 +375,81 @@
     PC.$('#arcView').hidden = true;
     document.body.classList.remove('arc-open');
   }
+  /** Which place (1..n+1) an x position on the arc falls on. */
+  function slotAt(x, count) {
+    if (!arcGeom) return count + 1;
+    if (count <= 1 || !arcGeom.step) return x < arcGeom.left + 20 ? 1 : count + 1;
+    return PC.clamp(Math.round((x - arcGeom.left) / arcGeom.step) + 1, 1, count + 1);
+  }
+  function askPlace(id) {
+    const k = arcCount();
+    const v = prompt(`Place on the story arc (1 to ${k + 1}). Notes from that place onward move along one.`, String(k + 1));
+    if (v == null || v.trim() === '') return;
+    const pos = parseInt(v, 10);
+    if (pos > 0) placeAt(id, pos);
+  }
   function initArc() {
     const view = PC.$('#arcView');
     view.querySelector('[data-arc-close]').addEventListener('click', closeArc);
+    PC.$('#arcFilter').addEventListener('change', drawTray);
     const svg = view.querySelector('svg');
     svg.addEventListener('pointerdown', (e) => {
       const g = e.target.closest('.beat');
       if (!g) return;
       e.preventDefault();
-      arcDrag = { id: g.dataset.id, y0: e.clientY, moved: false, snap: PC.snapshot() };
+      arcDrag = { id: g.dataset.id, x0: e.clientX, y0: e.clientY, mode: null, snap: PC.snapshot() };
+    });
+    PC.$('#arcTray').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('[data-place]');
+      if (b) { e.preventDefault(); if (!PC.guardLocked()) placeAt(b.dataset.place, arcCount() + 1); return; }
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      e.preventDefault();
+      arcDrag = { id: chip.dataset.id, x0: e.clientX, y0: e.clientY, mode: null, fromTray: true, chip };
     });
     window.addEventListener('pointermove', (e) => {
       if (!arcDrag) return;
-      if (Math.abs(e.clientY - arcDrag.y0) < 3 && !arcDrag.moved) return;
-      arcDrag.moved = true;
+      const dx = e.clientX - arcDrag.x0, dy = e.clientY - arcDrag.y0;
+      if (!arcDrag.mode) {
+        if (Math.hypot(dx, dy) < 4) return;
+        if (PC.isLocked()) { arcDrag = null; PC.guardLocked(); return; }
+        arcDrag.mode = arcDrag.fromTray ? 'tray' : Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        if (arcDrag.chip) arcDrag.chip.classList.add('dragging');
+      }
       const r = svg.getBoundingClientRect();
-      const n = PC.getNote(arcDrag.id);
-      n.fields = n.fields || {};
-      n.fields.tension = String(view._yToT(e.clientY - r.top));
-      drawArc();
+      if (arcDrag.mode === 'y') {
+        const n = PC.getNote(arcDrag.id);
+        n.fields = n.fields || {};
+        n.fields.tension = String(view._yToT(e.clientY - r.top));
+        drawArc();
+      } else if (arcDrag.mode === 'x') {
+        arcDrag.px = e.clientX - r.left;
+        drawArc();
+      } else if (arcDrag.mode === 'tray') {
+        const over = e.clientY < r.bottom && e.clientY > r.top;
+        svg.classList.toggle('drop-here', over);
+      }
     });
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointerup', (e) => {
       if (!arcDrag) return;
       const d = arcDrag;
       arcDrag = null;
-      if (d.moved) { PC.pushUndo(d.snap); PC.afterChange(); drawArc(); return; }
+      svg.classList.remove('drop-here');
+      if (d.chip) d.chip.classList.remove('dragging');
+      const r = svg.getBoundingClientRect();
+      if (d.mode === 'y') { PC.pushUndo(d.snap); PC.afterChange(); drawArc(); return; }
+      if (d.mode === 'x') {
+        const count = arcCount();
+        const pos = arcGeom && arcGeom.step ? PC.clamp(Math.round((e.clientX - r.left - arcGeom.left) / arcGeom.step) + 1, 1, count) : 1;
+        placeAt(d.id, pos);
+        drawArc();
+        return;
+      }
+      if (d.mode === 'tray') {
+        if (e.clientY < r.bottom && e.clientY > r.top) { placeAt(d.id, slotAt(e.clientX - r.left, arcCount())); drawArc(); }
+        return;
+      }
+      if (d.fromTray) { if (!PC.guardLocked()) askPlace(d.id); return; }
       closeArc();
       st().sel = new Set([d.id]); st().selLinks.clear();
       PC.render();
@@ -364,10 +478,11 @@
     }
     const beats = arcOrder();
     if (beats.length) {
-      out += `\n## Plot\n`;
+      out += `\n## Plot (story arc order)\n`;
       beats.forEach((n, i) => {
         const meta = [F(n, 'act') && 'Act ' + F(n, 'act'), F(n, 'chapter') && 'Chapter ' + F(n, 'chapter'), F(n, 'tension') && 'tension ' + F(n, 'tension')].filter(Boolean).join(', ');
-        out += `\n### ${i + 1}. ${F(n, 'beat') || 'Beat'}: ${title(n)}${meta ? ` (${meta})` : ''}\n\n` + block(n);
+        const label = n.kind === 'beat' ? `${F(n, 'beat') || 'Beat'}: ` : '';
+        out += `\n### ${i + 1}. ${label}${title(n)}${meta ? ` (${meta})` : ''}\n\n` + (KINDS[n.kind] ? block(n) : (PC.htmlToText(n.html).trim().split('\n').slice(1).join('\n').trim() + '\n'));
       });
     }
     const scenes = notes.filter((n) => n.kind === 'scene').sort((a, b) => (parseFloat(F(a, 'chapter')) || 999) - (parseFloat(F(b, 'chapter')) || 999) || a.x - b.x);
@@ -397,6 +512,6 @@
 
   PC.Story = {
     KINDS, BEATS, ROLE_COLORS, fieldsFor, decor, setKind, newTypedNote, focusOn, focusSet, fieldText, title,
-    initPanel, syncPanel, initArc, openArc, closeArc, drawArc, exportBible,
+    initPanel, syncPanel, initArc, placeAt, compactArc, migrateArc, openArc, closeArc, drawArc, exportBible,
   };
 })(window.PC);

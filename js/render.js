@@ -259,6 +259,7 @@
     PC.$world.className = 'pc-world font-' + (set.font || 'sans');
     PC.$world.style.setProperty('--pc-bg', set.background);
     sync(PC.$shapes, shapeEls, doc.shapes, makeShape, updateShape);
+    if (PC.Story) PC.Story.compactArc();
     focus = PC.Story ? PC.Story.focusSet() : null;
     PC.$('#focusBadge').hidden = !focus;
     if (focus) PC.$('#focusName').textContent = PC.Story.title(PC.getNote(st.focus));
@@ -269,6 +270,12 @@
     PC.$('#count').textContent = `${nNotes} note${nNotes === 1 ? '' : 's'}` + (doc.links.length ? `, ${doc.links.length} connection${doc.links.length === 1 ? '' : 's'}` : '') + (nSel ? ` (${nSel} selected)` : '');
     PC.$('#hint').hidden = nNotes > 0 || doc.shapes.length > 0;
     PC.$('#modeBadge').hidden = !st.moveMode;
+    const locked = PC.isLocked();
+    document.body.classList.toggle('locked', locked);
+    const lb = PC.$('[data-cmd="toggleLock"]');
+    lb.textContent = locked ? '🔒 Locked' : 'Lock';
+    lb.classList.toggle('on', locked);
+    lb.title = locked ? 'The board is locked against changes. Click to unlock (Ctrl+Shift+L)' : 'Lock the board so nothing gets moved, edited or deleted by accident (Ctrl+Shift+L)';
     if (PC.Inspector) PC.Inspector.sync();
     if (PC.Story && !PC.$('#arcView').hidden) PC.Story.drawArc();
   };

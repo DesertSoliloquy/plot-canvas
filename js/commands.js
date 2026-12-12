@@ -22,6 +22,7 @@
   /** Create a note where the user double-clicked and start typing in it. */
   PC.createNoteAt = function (x, y) {
     if (st().editing) PC.endEdit();
+    if (PC.guardLocked()) return null;
     const snap = PC.snapshot();
     const s = doc().settings.snap;
     const n = PC.addNote(s ? Math.round(x / 10) * 10 : x - 8, s ? Math.round(y / 10) * 10 : y - 10);
@@ -61,6 +62,7 @@
     opts = opts || {};
     const it = PC.getItem(id);
     if (!it || it.img) return;
+    if (PC.guardLocked()) return;
     if (st().editing && st().editing !== id) PC.endEdit();
     st().editing = id;
     st().sel = new Set([id]);
@@ -115,6 +117,64 @@
     else PC.render();
   };
 
+  // ---------- links in note text ----------
+  function linkAround(node, body) {
+    while (node && node !== body) { if (node.nodeType === 1 && node.tagName === 'A') return node; node = node.parentNode; }
+    return null;
+  }
+  /** While typing: turn the selected words into a link to a web page or a file (Ctrl+K). */
+  PC.addLink = function () {
+    if (!editInfo || editInfo.isShape) { PC.toast('Double-click a note, select the words to link, then choose Add link.'); return; }
+    const body = editInfo.body;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !body.contains(sel.getRangeAt(0).commonAncestorContainer)) { PC.toast('Select the words in the note to turn into a link.'); return; }
+    const range = sel.getRangeAt(0).cloneRange();
+    const existing = linkAround(range.startContainer, body) || linkAround(range.endContainer, body);
+    if (range.collapsed && !existing) { PC.toast('Select the words to turn into a link first.'); return; }
+    const v = prompt('Link these words to a web page or a file on your computer.\n\nPaste a web address (https://…) or a file path (C:\\Users\\…\\Chapter 3.docx).\nTip: in File Explorer, right-click a file and choose "Copy as path".\n\nLeave it empty to remove the link.', existing ? PC.hrefForPeople(existing.getAttribute('href')) : '');
+    if (v == null) return;
+    body.focus();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (existing && (range.collapsed || !v.trim())) {
+      const r = document.createRange();
+      r.selectNodeContents(existing);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    if (!v.trim()) { document.execCommand('unlink'); PC.onEditInput(); return; }
+    const url = PC.normalizeUrl(v);
+    if (!url) { alert('That address can\'t be used as a link. Use a web address or a file path.'); return; }
+    document.execCommand('createLink', false, url);
+    PC.onEditInput();
+  };
+  PC.removeLink = function () {
+    if (!editInfo) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    const a = linkAround(sel.getRangeAt(0).startContainer, editInfo.body);
+    if (a) { const r = document.createRange(); r.selectNodeContents(a); sel.removeAllRanges(); sel.addRange(r); }
+    document.execCommand('unlink');
+    PC.onEditInput();
+  };
+  PC.selectionInLink = function () {
+    if (!editInfo) return false;
+    const sel = window.getSelection();
+    return !!(sel.rangeCount && linkAround(sel.getRangeAt(0).startContainer, editInfo.body));
+  };
+  /** file:///C:/Books/Logan.docx -> C:\Books\Logan.docx, so a link reads the way Windows writes it. */
+  PC.hrefForPeople = function (href) {
+    let s = href || '';
+    try { s = decodeURI(s); } catch (_) { /* leave as is */ }
+    if (/^file:\/\/\/[a-zA-Z]:/.test(s)) return s.slice(8).replace(/\//g, '\\');
+    if (/^file:\/\//.test(s)) return '\\\\' + s.slice(7).replace(/\//g, '\\');
+    return s;
+  };
+  PC.openLink = function (href) {
+    if (!PC.safeHref(href)) return;
+    window.open(href, '_blank', 'noopener');
+  };
+
   /** Ctrl+Enter while typing: add a new note directly beneath, stacked. */
   PC.stackNewNote = function () {
     const id = st().editing;
@@ -127,6 +187,7 @@
     const cur = PC.getNote(id);
     const r = PC.rects[id];
     if (!cur.stack) cur.stack = PC.uid();
+    if (PC.isLocked()) return;
     const nn = PC.addNote(cur.x, cur.y + r.h + STACK_GAP, { style: cur.style, w: cur.w || undefined, stack: cur.stack, after: cur });
     // push the rest of the stack down
     for (const m of doc().notes) if (m !== nn && m.stack === cur.stack && m.y > cur.y) m.y += 1000;
@@ -378,10 +439,44 @@
         nn.id = PC.uid(); map[n.id] = nn.id;
         nn.x += off.x; nn.y += off.y;
         if (nn.stack) nn.stack = stacks[nn.stack] = stacks[nn.stack] || PC.uid();
+        delete nn.arcPos; // a copy doesn't take the original's place on the story arc
         doc().notes.push(nn); st().sel.add(nn.id);
       }
       for (const l of data.links) doc().links.push(Object.assign({}, l, { id: PC.uid(), a: map[l.a], b: map[l.b] }));
     });
+  };
+  /** Right-click > Paste: whatever is on the clipboard, placed at the given point. */
+  PC.pasteFromSystem = async function (at) {
+    if (PC.guardLocked()) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const it of items) {
+          const type = it.types.find((t) => t.startsWith('image/'));
+          if (type) {
+            const blob = await it.getType(type);
+            const url = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+            PC.addImageNote(url, at);
+            return;
+          }
+        }
+      }
+      const text = await navigator.clipboard.readText();
+      if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json, at); return; }
+      if (text && text.trim()) { PC.pasteText(text, at); return; }
+      if (PC.clip) { PC.pasteClip(PC.clip.json, at); return; }
+      PC.toast('The clipboard is empty.');
+    } catch (err) {
+      // the browser said no to reading the clipboard
+      if (PC.clip) PC.pasteClip(PC.clip.json, at);
+      else PC.toast('The browser blocked pasting from this menu. Press Ctrl+V instead.');
+    }
+  };
+  PC.copyToSystem = function (cut) {
+    const c = PC.copySelection();
+    if (!c) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(c.text).catch(() => {});
+    if (cut) PC.deleteSelection();
   };
   PC.duplicate = function () {
     const c = PC.copySelection();
@@ -390,7 +485,7 @@
   PC.pasteText = function (text, at) {
     if (!text.trim()) return;
     PC.change(() => {
-      const p = at || PC.viewCenter();
+      const p = at || PC.pastePoint();
       const n = PC.addNote(p.x, p.y, { html: PC.textToHtml(text.trim()), w: text.length > 60 ? 260 : undefined });
       st().sel = new Set([n.id]); st().selLinks.clear();
     });
@@ -400,12 +495,18 @@
     img.onload = () => {
       const w = Math.min(img.naturalWidth, 320);
       PC.change(() => {
-        const p = at || PC.viewCenter();
+        const p = at || PC.pastePoint();
         const n = PC.addNote(p.x, p.y, { img: dataUrl, w });
         st().sel = new Set([n.id]); st().selLinks.clear();
       });
     };
     img.src = dataUrl;
+  };
+  /** Where pasted things go: under the mouse if it is over the board, otherwise the middle of the view. */
+  PC.pastePoint = function () {
+    const lp = PC.lastPointer;
+    if (lp && lp.inside) return PC.toWorld(lp.cx, lp.cy);
+    return PC.viewCenter();
   };
   PC.viewCenter = function () {
     const r = PC.$vp.getBoundingClientRect();

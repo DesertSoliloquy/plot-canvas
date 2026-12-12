@@ -40,6 +40,10 @@ Things to know:
 - Drop or paste images and text files onto the board.
 - Export: PDF (through the print dialog), PNG, SVG, plain text, Markdown, and OPML for importing into Scrivener.
 - Undo and redo for everything.
+- Links: while typing in a note, select words and press Ctrl+K (or right-click > Add link) to link them to a web page or a file on your PC. Click a link to open it.
+- Right-click > Paste here pastes at the pointer. Text on the clipboard becomes a new note there.
+- Lock (Ctrl+Shift+L) protects a board from accidental moves, edits and deletions.
+- Export styles and Import styles (in the Format panel) carry your note styles between boards.
 
 ### Novel tools
 
@@ -48,7 +52,7 @@ Things to know:
 - **Plot beats to choose from:** hook, inciting incident, setback, complication, twist, crisis, dark moment, climax, resolution; Act One turning point, midpoint, Act Two turning point; and for mysteries the crime, body discovered, clue, red herring, suspect interview, second crime, sleuth in danger, reveal and confession. You can also type your own.
 - **Connections with details.** Select a line to give it a label (kills, suspects, blackmails…) and notes such as the method and motive. A ✎ on the line means it has notes; hover to read them.
 - **Focus.** Right-click a note and choose **Focus on its connections** to fade everything else. Esc shows everything again.
-- **Story arc.** Plots your beats by tension, act by act. Drag a dot up or down to change its tension.
+- **Story arc.** Any note can take a numbered place on the arc (Format panel > Story arc place, or drag it from the tray under the arc). Give a note place 2 and everything from 2 onward moves along one; move place 8 to place 3 and the rest renumber. New plot beats go to the end automatically. Drag a dot up or down to change its tension, or sideways to change its place.
 - **Story bible export.** Export > Story bible writes your characters, plot, scenes and relationships to one Markdown file.
 
 ## Files

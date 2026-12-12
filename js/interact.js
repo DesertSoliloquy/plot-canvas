@@ -53,7 +53,11 @@
     const target = e.target;
     if (st().editing) {
       const ed = target.closest('.note, .bgshape');
-      if (ed && ed.dataset.id === st().editing && !target.classList.contains('rz')) return; // clicking inside the text being edited
+      if (ed && ed.dataset.id === st().editing && !target.classList.contains('rz')) {
+        const a = target.closest('a[href]');
+        if (a && (e.ctrlKey || e.metaKey)) { e.preventDefault(); PC.openLink(a.getAttribute('href')); }
+        return; // clicking inside the text being edited
+      }
       PC.endEdit();
     }
     const p = PC.toWorld(e.clientX, e.clientY);
@@ -69,6 +73,7 @@
     const linkId = target.dataset && target.dataset.link;
 
     if (rz) {
+      if (PC.guardLocked()) return;
       const id = rz.parentElement.dataset.id;
       const it = PC.getItem(id);
       drag = { type: PC.getShape(id) ? 'resizeShape' : 'resizeNote', id, start: p, snap: PC.snapshot(), w0: it.w || PC.rects[id].w, h0: it.h };
@@ -88,6 +93,7 @@
       PC.$vp.focus({ preventScroll: true });
       const id = (noteEl || shapeEl).dataset.id;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+      const anchor = target.closest('a[href]');
       if (additive) {
         if (st().sel.has(id)) { st().sel.delete(id); PC.render(); return; }
         st().sel.add(id);
@@ -101,7 +107,7 @@
       const ids = PC.movingSet([...st().sel]);
       const orig = {};
       for (const i of ids) { const it = PC.getItem(i); orig[i] = { x: it.x, y: it.y, stack: it.stack }; }
-      drag = { type: 'move', start: p, ids, orig, snap: PC.snapshot(), moved: false, hasNotes: [...st().sel].some((i) => PC.getNote(i)) };
+      drag = { type: 'move', start: p, ids, orig, snap: PC.snapshot(), moved: false, hasNotes: [...st().sel].some((i) => PC.getNote(i)), anchor: anchor && anchor.getAttribute('href') };
       PC.render();
       return;
     }
@@ -113,6 +119,8 @@
   }
 
   function onPointerMove(e) {
+    const vr = PC.$vp.getBoundingClientRect();
+    PC.lastPointer = { cx: e.clientX, cy: e.clientY, inside: e.clientX >= vr.left && e.clientX <= vr.right && e.clientY >= vr.top && e.clientY <= vr.bottom && !e.target.closest('#inspector, #ctxmenu, #arcView') };
     if (!drag) return;
     const p = PC.toWorld(e.clientX, e.clientY);
     if (drag.type === 'pan') {
@@ -125,6 +133,7 @@
       let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
       if (!drag.moved) {
         if (Math.hypot(dx, dy) * st().zoom < 4) return;
+        if (PC.isLocked()) { drag = null; PC.guardLocked(); return; }
         drag.moved = true;
         // pulling a note out of the middle of a stack detaches it
         for (const id of drag.ids) { const n = PC.getNote(id); if (n && n.stack && !PC.wholeStackIn(n.stack, drag.ids)) delete n.stack; }
@@ -189,6 +198,7 @@
     drag = null;
     PC.$vp.classList.remove('panning', 'dragging', 'connecting');
     PC.$('#marquee').hidden = true;
+    if (d.type === 'move' && !d.moved && d.anchor && !e.shiftKey && !e.ctrlKey) { PC.openLink(d.anchor); return; }
     if (d.type === 'move' && d.moved) {
       const tgt = st().dropTarget;
       st().dropTarget = null;
@@ -219,6 +229,7 @@
       if (PC.getNote(id)) PC.change(() => { delete PC.getNote(id).w; });
       return;
     }
+    if (PC.isLocked() && !(t.dataset && t.dataset.link)) { PC.guardLocked(); return; }
     if (lastLinkDown && Date.now() - lastLinkDown.t < 700) { const id = lastLinkDown.id; lastLinkDown = null; PC.editLinkLabel(id); return; }
     if (t.dataset && t.dataset.link) { PC.editLinkLabel(t.dataset.link); return; }
     const noteEl = t.closest('.note');
@@ -252,6 +263,7 @@
     if (st().editing) {
       if (k === 'Escape' || (k === 'Enter' && ctrl && PC.getShape(st().editing))) { e.preventDefault(); PC.endEdit(); }
       else if (k === 'Enter' && ctrl) { e.preventDefault(); PC.stackNewNote(); }
+      else if (ctrl && (k === 'k' || k === 'K')) { e.preventDefault(); PC.addLink(); }
       else if (k === 'Tab') { e.preventDefault(); PC.endEdit(); }
       return;
     }
@@ -266,6 +278,7 @@
     if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? PC.redo() : PC.undo(); return; }
     if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); PC.redo(); return; }
     if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); PC.selectAll(); return; }
+    if (ctrl && e.shiftKey && (k === 'l' || k === 'L')) { e.preventDefault(); PC.toggleLock(); return; }
     if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); PC.duplicate(); return; }
     if (ctrl && (k === '=' || k === '+')) { e.preventDefault(); PC.setZoom(st().zoom * 1.2); return; }
     if (ctrl && k === '-') { e.preventDefault(); PC.setZoom(st().zoom / 1.2); return; }
@@ -274,6 +287,7 @@
     if (ctrl) return;
     if (k === ' ') { e.preventDefault(); spaceDown = true; PC.$vp.classList.add('can-pan'); return; }
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); PC.deleteSelection(); return; }
+    if (PC.isLocked() && (k === 'n' || k === 'N' || ((k === 'Enter') && PC.selectedNotes().length === 1))) { e.preventDefault(); PC.guardLocked(); return; }
     if (k === 'Enter') {
       const ns = PC.selectedNotes();
       if (ns.length === 1) { e.preventDefault(); PC.startEdit(ns[0].id, { selectAll: false }); }
@@ -305,7 +319,7 @@
     e.preventDefault();
     e.clipboardData.setData('text/plain', c.text);
     try { e.clipboardData.setData('web application/x-plot-canvas', c.json); } catch (_) { /* not supported */ }
-    if (cut) PC.deleteSelection();
+    if (cut && !PC.isLocked()) PC.deleteSelection();
   }
   function onPaste(e) {
     if (st().editing) {
@@ -320,12 +334,14 @@
     const dt = e.clipboardData;
     for (const item of dt.items) {
       if (item.kind === 'file' && item.type.startsWith('image/')) {
+        if (PC.guardLocked()) return;
         readAsDataUrl(item.getAsFile()).then((u) => PC.addImageNote(u));
         return;
       }
     }
     const text = dt.getData('text/plain');
-    if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json); return; }
+    if (PC.guardLocked()) return;
+    if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json, PC.lastPointer && PC.lastPointer.inside ? PC.pastePoint() : null); return; }
     PC.pasteText(text);
   }
 
@@ -397,7 +413,7 @@
       return `<li${dis} data-i="${it._i}"><span>${it.check ? '✓ ' : ''}${PC.esc(it.label)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</li>`;
     }).join('') + '</ul>';
   }
-  function showMenu(items, x, y) {
+  function showMenu(items, x, y, keepFocus) {
     const flat = [];
     const index = (arr) => arr.forEach((it) => { if (it === '-') return; if (it.sub) index(it.sub); else { it._i = flat.length; flat.push(it); } });
     index(items);
@@ -408,6 +424,7 @@
     m.style.left = Math.min(x, window.innerWidth - w - 8) + 'px';
     m.style.top = Math.min(y, window.innerHeight - h - 8) + 'px';
     m.classList.toggle('flip', x + w + 200 > window.innerWidth);
+    m.onmousedown = keepFocus ? (ev) => ev.preventDefault() : null;
     m.onclick = (ev) => {
       const li = ev.target.closest('li[data-i]');
       if (!li || li.classList.contains('disabled')) return;
@@ -417,9 +434,30 @@
   }
   function onContextMenu(e) {
     e.preventDefault();
-    if (st().editing) PC.endEdit();
     const t = e.target;
     const p = PC.toWorld(e.clientX, e.clientY);
+    if (st().editing) {
+      const ed = t.closest('.note, .bgshape');
+      if (ed && ed.dataset.id === st().editing) {
+        const hasSel = !window.getSelection().isCollapsed;
+        showMenu([
+          { label: 'Add link…', key: 'Ctrl+K', disabled: !PC.getNote(st().editing), action: PC.addLink },
+          { label: 'Remove link', disabled: !PC.selectionInLink(), action: PC.removeLink },
+          '-',
+          { label: 'Cut', key: 'Ctrl+X', disabled: !hasSel, action: () => document.execCommand('cut') },
+          { label: 'Copy', key: 'Ctrl+C', disabled: !hasSel, action: () => document.execCommand('copy') },
+          { label: 'Paste', key: 'Ctrl+V', action: () => navigator.clipboard.readText().then((x) => document.execCommand('insertText', false, x)).catch(() => PC.toast('Press Ctrl+V to paste.')) },
+          '-',
+          { label: 'Bold', key: 'Ctrl+B', action: () => document.execCommand('bold') },
+          { label: 'Italic', key: 'Ctrl+I', action: () => document.execCommand('italic') },
+          { label: 'Underline', key: 'Ctrl+U', action: () => document.execCommand('underline') },
+          '-',
+          { label: 'Finish editing', key: 'Esc', action: PC.endEdit },
+        ], e.clientX, e.clientY, true);
+        return;
+      }
+      PC.endEdit();
+    }
     const linkId = t.dataset && t.dataset.link;
     const itemEl = t.closest('.note, .bgshape');
     if (linkId && !st().selLinks.has(linkId)) { st().sel.clear(); st().selLinks = new Set([linkId]); }
@@ -439,8 +477,9 @@
       '-',
       { label: 'Edit text', key: 'Enter', disabled: n !== 1 && shapes.length !== 1, action: () => PC.startEdit((notes[0] || shapes[0]).id) },
       { label: 'Delete', key: 'Del', disabled: !any, action: PC.deleteSelection },
-      { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copySelection() },
-      { label: 'Paste', key: 'Ctrl+V', disabled: !PC.clip, action: () => PC.pasteClip(PC.clip.json, p) },
+      { label: 'Cut', key: 'Ctrl+X', disabled: !n && !shapes.length, action: () => PC.copyToSystem(true) },
+      { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copyToSystem(false) },
+      { label: 'Paste here', key: 'Ctrl+V', action: () => PC.pasteFromSystem(p) },
       { label: 'Duplicate', key: 'Ctrl+D', disabled: !n && !shapes.length, action: PC.duplicate },
       '-',
       { label: 'Make into', disabled: !textNotes.length, sub: [
@@ -489,6 +528,7 @@
       { label: 'Bring to front', disabled: !n && !shapes.length, action: () => PC.zOrder(true) },
       { label: 'Send to back', disabled: !n && !shapes.length, action: () => PC.zOrder(false) },
     ];
+    items.push('-', { label: PC.isLocked() ? 'Unlock board' : 'Lock board', key: 'Ctrl+Shift+L', action: PC.toggleLock });
     if (shapes.length) items.push({ label: 'Magnetic (notes move with shape)', check: shapes[0].magnetic !== false, action: () => PC.setShapeProps({ magnetic: shapes[0].magnetic === false }) });
     showMenu(items, e.clientX, e.clientY);
   }

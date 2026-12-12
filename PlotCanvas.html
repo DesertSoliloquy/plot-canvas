@@ -218,6 +218,32 @@ main { position: relative; }
 
 .dd-menu.recent button { display: flex; justify-content: space-between; gap: 16px; }
 .dd-menu.recent small { color: var(--muted); }
+
+#arcView .beat-pos { font-size: 11px; font-weight: 700; text-anchor: middle; fill: var(--muted); }
+#arcView .beat { cursor: grab; }
+#arcView .beat.dragging circle { stroke-width: 5; }
+#arcView svg.drop-here { background: rgba(47,125,134,.06); }
+.arc-tray-wrap { border-top: 1px solid var(--line); padding: 8px 16px 12px; background: var(--panel); flex: none; }
+.arc-tray-head { display: flex; gap: 12px; align-items: center; font-weight: 600; margin-bottom: 6px; }
+.arc-tray-head select { font: inherit; font-weight: 400; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; }
+.arc-tray-head .muted { font-weight: 400; color: var(--muted); }
+#arcTray { display: flex; flex-wrap: wrap; gap: 6px; max-height: 92px; overflow-y: auto; }
+#arcTray .chip { display: flex; align-items: center; gap: 6px; padding: 2px 3px 2px 9px; background: #fff; border: 1.5px solid #c9c2b2; border-radius: 14px; cursor: grab; user-select: none; }
+#arcTray .chip.dragging { opacity: .5; }
+#arcTray .chip button { padding: 0 7px; border-radius: 10px; line-height: 1.3; }
+.tray-empty { color: var(--muted); }
+#inspector .arcrow input { width: 56px; }
+#inspector .arcrow small { color: var(--muted); }
+button.linkish { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+
+#inspector .row.two { gap: 6px; }
+#inspector .row.two button { flex: 1; padding: 4px 4px; }
+body.locked #inspector .sec:not([data-show="always"]), body.locked #storyPanel { opacity: .5; pointer-events: none; }
+body.locked .note, body.locked .bgshape { cursor: default; }
+body.locked #viewport::after {
+  content: "🔒 Locked"; position: absolute; right: 12px; bottom: 10px; padding: 3px 10px; border-radius: 12px;
+  background: rgba(35,39,43,.8); color: #fff; font-size: 12px; pointer-events: none;
+}
 </style>
 <!-- Board styles. Kept inline so exports (PNG/SVG/PDF) can copy them exactly. -->
 <style id="canvas-css">
@@ -239,6 +265,7 @@ main { position: relative; }
 .note.image{padding:3px}
 .note.image img{display:block;width:100%;height:auto;pointer-events:none;border-radius:3px}
 .note .caption{font-size:.9em;margin-top:3px}
+.note a{color:#1d5fa8;text-decoration:underline;cursor:pointer}
 .bgshape{position:absolute;box-sizing:border-box}
 .bgshape .label{position:absolute;left:12px;top:7px;right:12px;font-size:14px;font-weight:600;color:#5b5444;outline:none;white-space:pre-wrap;min-height:1.2em}
 .link-line{fill:none;stroke:#3d3d3d;stroke-width:1.3}
@@ -248,6 +275,7 @@ main { position: relative; }
 .details{margin-top:4px;padding-top:4px;border-top:1px solid rgba(0,0,0,.15);font-size:.82em;font-weight:400;font-style:normal;text-decoration:none;line-height:1.35;white-space:pre-wrap}
 .details span{font-weight:600}
 .note.kind-character.autow,.note.kind-beat.autow,.note.kind-scene.autow{min-width:110px}
+.arc-pos{position:absolute;left:-9px;top:-9px;z-index:2;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#23272b;color:#fff;font-size:10px;font-weight:700;font-style:normal;line-height:18px;text-align:center;text-decoration:none}
 .note.unfocused,.bgshape.unfocused{opacity:.15}
 .link-line.unfocused,.link-label.unfocused{opacity:.12}
 .link-label{font-size:11px;font-style:italic;fill:#3d3d3d;paint-order:stroke;stroke:var(--pc-bg,#fbf8f1);stroke-width:4px;stroke-linejoin:round}
@@ -286,6 +314,7 @@ main { position: relative; }
   <div class="group">
     <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
     <button data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+    <button data-cmd="toggleLock">Lock</button>
   </div>
   <div class="group">
     <button data-cmd="addNote" title="New note in the middle of the view (N)">+ Note</button>
@@ -331,11 +360,18 @@ main { position: relative; }
   <div id="arcView" hidden>
     <div class="arc-head">
       <h2>Story arc</h2>
-      <span class="arc-help">Beats run left to right by act, then chapter, then their place on the board. Drag a dot up or down to change its tension. Click a dot to find it on the board.</span>
+      <span class="arc-help">Drag a dot up or down to change its tension, or left and right to change its place. Click a dot to find it on the board.</span>
       <button data-arc-close>Back to board</button>
     </div>
     <div class="arc-scroll"><svg xmlns="http://www.w3.org/2000/svg"></svg></div>
-    <p class="arc-empty">No plot beats yet. Use <b>+ Story</b> to add one, or right-click a note and choose <b>Make into &gt; Plot beat</b>.</p>
+    <p class="arc-empty">Nothing on the arc yet. Drag a note up from the tray below, click <b>+</b> on it, or give a note a place in the Format panel.</p>
+    <div class="arc-tray-wrap">
+      <div class="arc-tray-head">Not on the arc yet
+        <select id="arcFilter" title="Which notes to list"><option value="all">All notes</option><option value="story">Characters, beats and scenes</option><option value="beat">Plot beats</option><option value="scene">Scenes</option><option value="character">Characters</option></select>
+        <span class="muted">Drag a note onto the arc to place it, click it to type a place number, or click + to add it at the end.</span>
+      </div>
+      <div id="arcTray"></div>
+    </div>
   </div>
 </main>
 
@@ -356,6 +392,7 @@ main { position: relative; }
 <div id="ctxmenu" hidden></div>
 <div id="printArea"></div>
 <input type="file" id="fileInput" accept=".pcanvas,.json" hidden>
+<input type="file" id="stylesInput" accept=".pcstyles,.pcanvas,.json" hidden>
 
 <dialog id="helpDialog">
   <h2>Plot Canvas: how it works</h2>
@@ -370,7 +407,8 @@ main { position: relative; }
         <li><b>Ctrl+B / I / U</b> while typing: bold, italic, underline words</li>
         <li><b>Drag</b> the right edge of a selected note: set its width</li>
         <li><b>N</b>: new note in the middle of the view</li>
-        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board</li>
+        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board. Right-click &gt; <b>Paste here</b> puts them under the pointer</li>
+        <li><b>Ctrl+K</b> while typing: link the selected words to a web page or file. Click a link to open it</li>
       </ul>
       <h3>Connecting</h3>
       <ul>
@@ -412,6 +450,7 @@ main { position: relative; }
       <ul>
         <li><b>Ctrl+S</b> saves a <code>.pcanvas</code> file anywhere on your PC</li>
         <li>Your board is also kept in the browser between visits, so closing the tab loses nothing</li>
+        <li><b>Lock</b> (Ctrl+Shift+L) stops accidental moves, edits and deletions</li>
       </ul>
     </div>
   </div>
@@ -430,7 +469,8 @@ window.PC = window.PC || {};
   PC.esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   PC.$ = (sel, root) => (root || document).querySelector(sel);
 
-  const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P']);
+  const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P', 'A']);
+  PC.safeHref = (h) => /^(https?:|mailto:|file:)/i.test((h || '').trim());
   /** Keep only simple inline formatting from note HTML. */
   PC.sanitize = function (html) {
     const t = document.createElement('template');
@@ -441,13 +481,32 @@ window.PC = window.PC || {};
         if (ch.nodeType !== 1) { ch.remove(); continue; }
         walk(ch);
         if (!ALLOWED.has(ch.tagName)) ch.replaceWith(...ch.childNodes);
-        else for (const a of [...ch.attributes]) ch.removeAttribute(a.name);
+        else {
+          const href = ch.tagName === 'A' ? ch.getAttribute('href') : null;
+          for (const a of [...ch.attributes]) ch.removeAttribute(a.name);
+          if (ch.tagName === 'A') {
+            if (PC.safeHref(href)) { ch.setAttribute('href', href.trim()); ch.setAttribute('target', '_blank'); ch.setAttribute('title', (PC.hrefForPeople ? PC.hrefForPeople(href.trim()) : href.trim()) + ' (click to open)'); }
+            else ch.replaceWith(...ch.childNodes);
+          }
+        }
       }
     };
     walk(t.content);
     const d = document.createElement('div');
     d.appendChild(t.content);
     return d.innerHTML;
+  };
+
+  /** Turn what someone typed or pasted into a link address: web page, file path or network path. */
+  PC.normalizeUrl = function (v) {
+    let s = (v || '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!s) return '';
+    if (/^[a-zA-Z]:[\\/]/.test(s)) return 'file:///' + encodeURI(s.replace(/\\/g, '/'));
+    if (/^\\\\/.test(s)) return 'file:' + encodeURI(s.replace(/\\/g, '/'));
+    if (/^(https?:|mailto:|file:)/i.test(s)) return s;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return ''; // other schemes (javascript: and the like) are not allowed
+    if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s)) return 'mailto:' + s;
+    return 'https://' + s;
   };
 
   /** Note HTML to plain text, keeping line breaks. */
@@ -509,6 +568,7 @@ window.PC = window.PC || {};
     d.format = 'plot-canvas';
     d.version = 1;
     for (const n of d.notes) { n.style = n.style || {}; if (n.html == null) n.html = ''; }
+    if (PC.Story) PC.Story.migrateArc(d);
     const ids = new Set(d.notes.map((n) => n.id));
     d.links = d.links.filter((l) => ids.has(l.a) && ids.has(l.b));
     return d;
@@ -546,7 +606,15 @@ window.PC = window.PC || {};
     redoStack.length = 0;
   };
   /** Run a mutation as one undoable step, then redraw and autosave. */
-  PC.change = function (fn) {
+  PC.isLocked = () => !!(PC.state.doc.settings && PC.state.doc.settings.locked);
+  /** True (and a reminder shown) when the board is locked against changes. */
+  PC.guardLocked = function () {
+    if (!PC.isLocked()) return false;
+    PC.toast && PC.toast('This board is locked. Click Locked on the toolbar to unlock it.');
+    return true;
+  };
+  PC.change = function (fn, opts) {
+    if (!(opts && opts.evenIfLocked) && PC.guardLocked()) { PC.render(); return; }
     const snap = PC.snapshot();
     fn();
     PC.pushUndo(snap);
@@ -567,12 +635,14 @@ window.PC = window.PC || {};
   }
   PC.undo = function () {
     if (PC.state.editing) PC.endEdit();
+    if (PC.guardLocked()) return;
     if (!undoStack.length) return;
     redoStack.push(PC.snapshot());
     restore(undoStack.pop());
   };
   PC.redo = function () {
     if (PC.state.editing) PC.endEdit();
+    if (PC.guardLocked()) return;
     if (!redoStack.length) return;
     undoStack.push(PC.snapshot());
     restore(redoStack.pop());
@@ -842,6 +912,7 @@ window.PC = window.PC || {};
     PC.$world.className = 'pc-world font-' + (set.font || 'sans');
     PC.$world.style.setProperty('--pc-bg', set.background);
     sync(PC.$shapes, shapeEls, doc.shapes, makeShape, updateShape);
+    if (PC.Story) PC.Story.compactArc();
     focus = PC.Story ? PC.Story.focusSet() : null;
     PC.$('#focusBadge').hidden = !focus;
     if (focus) PC.$('#focusName').textContent = PC.Story.title(PC.getNote(st.focus));
@@ -852,6 +923,12 @@ window.PC = window.PC || {};
     PC.$('#count').textContent = `${nNotes} note${nNotes === 1 ? '' : 's'}` + (doc.links.length ? `, ${doc.links.length} connection${doc.links.length === 1 ? '' : 's'}` : '') + (nSel ? ` (${nSel} selected)` : '');
     PC.$('#hint').hidden = nNotes > 0 || doc.shapes.length > 0;
     PC.$('#modeBadge').hidden = !st.moveMode;
+    const locked = PC.isLocked();
+    document.body.classList.toggle('locked', locked);
+    const lb = PC.$('[data-cmd="toggleLock"]');
+    lb.textContent = locked ? '🔒 Locked' : 'Lock';
+    lb.classList.toggle('on', locked);
+    lb.title = locked ? 'The board is locked against changes. Click to unlock (Ctrl+Shift+L)' : 'Lock the board so nothing gets moved, edited or deleted by accident (Ctrl+Shift+L)';
     if (PC.Inspector) PC.Inspector.sync();
     if (PC.Story && !PC.$('#arcView').hidden) PC.Story.drawArc();
   };
@@ -896,6 +973,7 @@ window.PC = window.PC || {};
   /** Create a note where the user double-clicked and start typing in it. */
   PC.createNoteAt = function (x, y) {
     if (st().editing) PC.endEdit();
+    if (PC.guardLocked()) return null;
     const snap = PC.snapshot();
     const s = doc().settings.snap;
     const n = PC.addNote(s ? Math.round(x / 10) * 10 : x - 8, s ? Math.round(y / 10) * 10 : y - 10);
@@ -935,6 +1013,7 @@ window.PC = window.PC || {};
     opts = opts || {};
     const it = PC.getItem(id);
     if (!it || it.img) return;
+    if (PC.guardLocked()) return;
     if (st().editing && st().editing !== id) PC.endEdit();
     st().editing = id;
     st().sel = new Set([id]);
@@ -989,6 +1068,64 @@ window.PC = window.PC || {};
     else PC.render();
   };
 
+  // ---------- links in note text ----------
+  function linkAround(node, body) {
+    while (node && node !== body) { if (node.nodeType === 1 && node.tagName === 'A') return node; node = node.parentNode; }
+    return null;
+  }
+  /** While typing: turn the selected words into a link to a web page or a file (Ctrl+K). */
+  PC.addLink = function () {
+    if (!editInfo || editInfo.isShape) { PC.toast('Double-click a note, select the words to link, then choose Add link.'); return; }
+    const body = editInfo.body;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !body.contains(sel.getRangeAt(0).commonAncestorContainer)) { PC.toast('Select the words in the note to turn into a link.'); return; }
+    const range = sel.getRangeAt(0).cloneRange();
+    const existing = linkAround(range.startContainer, body) || linkAround(range.endContainer, body);
+    if (range.collapsed && !existing) { PC.toast('Select the words to turn into a link first.'); return; }
+    const v = prompt('Link these words to a web page or a file on your computer.\n\nPaste a web address (https://…) or a file path (C:\\Users\\…\\Chapter 3.docx).\nTip: in File Explorer, right-click a file and choose "Copy as path".\n\nLeave it empty to remove the link.', existing ? PC.hrefForPeople(existing.getAttribute('href')) : '');
+    if (v == null) return;
+    body.focus();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (existing && (range.collapsed || !v.trim())) {
+      const r = document.createRange();
+      r.selectNodeContents(existing);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    if (!v.trim()) { document.execCommand('unlink'); PC.onEditInput(); return; }
+    const url = PC.normalizeUrl(v);
+    if (!url) { alert('That address can\'t be used as a link. Use a web address or a file path.'); return; }
+    document.execCommand('createLink', false, url);
+    PC.onEditInput();
+  };
+  PC.removeLink = function () {
+    if (!editInfo) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    const a = linkAround(sel.getRangeAt(0).startContainer, editInfo.body);
+    if (a) { const r = document.createRange(); r.selectNodeContents(a); sel.removeAllRanges(); sel.addRange(r); }
+    document.execCommand('unlink');
+    PC.onEditInput();
+  };
+  PC.selectionInLink = function () {
+    if (!editInfo) return false;
+    const sel = window.getSelection();
+    return !!(sel.rangeCount && linkAround(sel.getRangeAt(0).startContainer, editInfo.body));
+  };
+  /** file:///C:/Books/Logan.docx -> C:\Books\Logan.docx, so a link reads the way Windows writes it. */
+  PC.hrefForPeople = function (href) {
+    let s = href || '';
+    try { s = decodeURI(s); } catch (_) { /* leave as is */ }
+    if (/^file:\/\/\/[a-zA-Z]:/.test(s)) return s.slice(8).replace(/\//g, '\\');
+    if (/^file:\/\//.test(s)) return '\\\\' + s.slice(7).replace(/\//g, '\\');
+    return s;
+  };
+  PC.openLink = function (href) {
+    if (!PC.safeHref(href)) return;
+    window.open(href, '_blank', 'noopener');
+  };
+
   /** Ctrl+Enter while typing: add a new note directly beneath, stacked. */
   PC.stackNewNote = function () {
     const id = st().editing;
@@ -1001,6 +1138,7 @@ window.PC = window.PC || {};
     const cur = PC.getNote(id);
     const r = PC.rects[id];
     if (!cur.stack) cur.stack = PC.uid();
+    if (PC.isLocked()) return;
     const nn = PC.addNote(cur.x, cur.y + r.h + STACK_GAP, { style: cur.style, w: cur.w || undefined, stack: cur.stack, after: cur });
     // push the rest of the stack down
     for (const m of doc().notes) if (m !== nn && m.stack === cur.stack && m.y > cur.y) m.y += 1000;
@@ -1252,10 +1390,44 @@ window.PC = window.PC || {};
         nn.id = PC.uid(); map[n.id] = nn.id;
         nn.x += off.x; nn.y += off.y;
         if (nn.stack) nn.stack = stacks[nn.stack] = stacks[nn.stack] || PC.uid();
+        delete nn.arcPos; // a copy doesn't take the original's place on the story arc
         doc().notes.push(nn); st().sel.add(nn.id);
       }
       for (const l of data.links) doc().links.push(Object.assign({}, l, { id: PC.uid(), a: map[l.a], b: map[l.b] }));
     });
+  };
+  /** Right-click > Paste: whatever is on the clipboard, placed at the given point. */
+  PC.pasteFromSystem = async function (at) {
+    if (PC.guardLocked()) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const it of items) {
+          const type = it.types.find((t) => t.startsWith('image/'));
+          if (type) {
+            const blob = await it.getType(type);
+            const url = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+            PC.addImageNote(url, at);
+            return;
+          }
+        }
+      }
+      const text = await navigator.clipboard.readText();
+      if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json, at); return; }
+      if (text && text.trim()) { PC.pasteText(text, at); return; }
+      if (PC.clip) { PC.pasteClip(PC.clip.json, at); return; }
+      PC.toast('The clipboard is empty.');
+    } catch (err) {
+      // the browser said no to reading the clipboard
+      if (PC.clip) PC.pasteClip(PC.clip.json, at);
+      else PC.toast('The browser blocked pasting from this menu. Press Ctrl+V instead.');
+    }
+  };
+  PC.copyToSystem = function (cut) {
+    const c = PC.copySelection();
+    if (!c) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(c.text).catch(() => {});
+    if (cut) PC.deleteSelection();
   };
   PC.duplicate = function () {
     const c = PC.copySelection();
@@ -1264,7 +1436,7 @@ window.PC = window.PC || {};
   PC.pasteText = function (text, at) {
     if (!text.trim()) return;
     PC.change(() => {
-      const p = at || PC.viewCenter();
+      const p = at || PC.pastePoint();
       const n = PC.addNote(p.x, p.y, { html: PC.textToHtml(text.trim()), w: text.length > 60 ? 260 : undefined });
       st().sel = new Set([n.id]); st().selLinks.clear();
     });
@@ -1274,12 +1446,18 @@ window.PC = window.PC || {};
     img.onload = () => {
       const w = Math.min(img.naturalWidth, 320);
       PC.change(() => {
-        const p = at || PC.viewCenter();
+        const p = at || PC.pastePoint();
         const n = PC.addNote(p.x, p.y, { img: dataUrl, w });
         st().sel = new Set([n.id]); st().selLinks.clear();
       });
     };
     img.src = dataUrl;
+  };
+  /** Where pasted things go: under the mouse if it is over the board, otherwise the middle of the view. */
+  PC.pastePoint = function () {
+    const lp = PC.lastPointer;
+    if (lp && lp.inside) return PC.toWorld(lp.cx, lp.cy);
+    return PC.viewCenter();
   };
   PC.viewCenter = function () {
     const r = PC.$vp.getBoundingClientRect();
@@ -1343,7 +1521,11 @@ window.PC = window.PC || {};
     const target = e.target;
     if (st().editing) {
       const ed = target.closest('.note, .bgshape');
-      if (ed && ed.dataset.id === st().editing && !target.classList.contains('rz')) return; // clicking inside the text being edited
+      if (ed && ed.dataset.id === st().editing && !target.classList.contains('rz')) {
+        const a = target.closest('a[href]');
+        if (a && (e.ctrlKey || e.metaKey)) { e.preventDefault(); PC.openLink(a.getAttribute('href')); }
+        return; // clicking inside the text being edited
+      }
       PC.endEdit();
     }
     const p = PC.toWorld(e.clientX, e.clientY);
@@ -1359,6 +1541,7 @@ window.PC = window.PC || {};
     const linkId = target.dataset && target.dataset.link;
 
     if (rz) {
+      if (PC.guardLocked()) return;
       const id = rz.parentElement.dataset.id;
       const it = PC.getItem(id);
       drag = { type: PC.getShape(id) ? 'resizeShape' : 'resizeNote', id, start: p, snap: PC.snapshot(), w0: it.w || PC.rects[id].w, h0: it.h };
@@ -1378,6 +1561,7 @@ window.PC = window.PC || {};
       PC.$vp.focus({ preventScroll: true });
       const id = (noteEl || shapeEl).dataset.id;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+      const anchor = target.closest('a[href]');
       if (additive) {
         if (st().sel.has(id)) { st().sel.delete(id); PC.render(); return; }
         st().sel.add(id);
@@ -1391,7 +1575,7 @@ window.PC = window.PC || {};
       const ids = PC.movingSet([...st().sel]);
       const orig = {};
       for (const i of ids) { const it = PC.getItem(i); orig[i] = { x: it.x, y: it.y, stack: it.stack }; }
-      drag = { type: 'move', start: p, ids, orig, snap: PC.snapshot(), moved: false, hasNotes: [...st().sel].some((i) => PC.getNote(i)) };
+      drag = { type: 'move', start: p, ids, orig, snap: PC.snapshot(), moved: false, hasNotes: [...st().sel].some((i) => PC.getNote(i)), anchor: anchor && anchor.getAttribute('href') };
       PC.render();
       return;
     }
@@ -1403,6 +1587,8 @@ window.PC = window.PC || {};
   }
 
   function onPointerMove(e) {
+    const vr = PC.$vp.getBoundingClientRect();
+    PC.lastPointer = { cx: e.clientX, cy: e.clientY, inside: e.clientX >= vr.left && e.clientX <= vr.right && e.clientY >= vr.top && e.clientY <= vr.bottom && !e.target.closest('#inspector, #ctxmenu, #arcView') };
     if (!drag) return;
     const p = PC.toWorld(e.clientX, e.clientY);
     if (drag.type === 'pan') {
@@ -1415,6 +1601,7 @@ window.PC = window.PC || {};
       let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
       if (!drag.moved) {
         if (Math.hypot(dx, dy) * st().zoom < 4) return;
+        if (PC.isLocked()) { drag = null; PC.guardLocked(); return; }
         drag.moved = true;
         // pulling a note out of the middle of a stack detaches it
         for (const id of drag.ids) { const n = PC.getNote(id); if (n && n.stack && !PC.wholeStackIn(n.stack, drag.ids)) delete n.stack; }
@@ -1479,6 +1666,7 @@ window.PC = window.PC || {};
     drag = null;
     PC.$vp.classList.remove('panning', 'dragging', 'connecting');
     PC.$('#marquee').hidden = true;
+    if (d.type === 'move' && !d.moved && d.anchor && !e.shiftKey && !e.ctrlKey) { PC.openLink(d.anchor); return; }
     if (d.type === 'move' && d.moved) {
       const tgt = st().dropTarget;
       st().dropTarget = null;
@@ -1509,6 +1697,7 @@ window.PC = window.PC || {};
       if (PC.getNote(id)) PC.change(() => { delete PC.getNote(id).w; });
       return;
     }
+    if (PC.isLocked() && !(t.dataset && t.dataset.link)) { PC.guardLocked(); return; }
     if (lastLinkDown && Date.now() - lastLinkDown.t < 700) { const id = lastLinkDown.id; lastLinkDown = null; PC.editLinkLabel(id); return; }
     if (t.dataset && t.dataset.link) { PC.editLinkLabel(t.dataset.link); return; }
     const noteEl = t.closest('.note');
@@ -1542,6 +1731,7 @@ window.PC = window.PC || {};
     if (st().editing) {
       if (k === 'Escape' || (k === 'Enter' && ctrl && PC.getShape(st().editing))) { e.preventDefault(); PC.endEdit(); }
       else if (k === 'Enter' && ctrl) { e.preventDefault(); PC.stackNewNote(); }
+      else if (ctrl && (k === 'k' || k === 'K')) { e.preventDefault(); PC.addLink(); }
       else if (k === 'Tab') { e.preventDefault(); PC.endEdit(); }
       return;
     }
@@ -1556,6 +1746,7 @@ window.PC = window.PC || {};
     if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? PC.redo() : PC.undo(); return; }
     if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); PC.redo(); return; }
     if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); PC.selectAll(); return; }
+    if (ctrl && e.shiftKey && (k === 'l' || k === 'L')) { e.preventDefault(); PC.toggleLock(); return; }
     if (ctrl && (k === 'd' || k === 'D')) { e.preventDefault(); PC.duplicate(); return; }
     if (ctrl && (k === '=' || k === '+')) { e.preventDefault(); PC.setZoom(st().zoom * 1.2); return; }
     if (ctrl && k === '-') { e.preventDefault(); PC.setZoom(st().zoom / 1.2); return; }
@@ -1564,6 +1755,7 @@ window.PC = window.PC || {};
     if (ctrl) return;
     if (k === ' ') { e.preventDefault(); spaceDown = true; PC.$vp.classList.add('can-pan'); return; }
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); PC.deleteSelection(); return; }
+    if (PC.isLocked() && (k === 'n' || k === 'N' || ((k === 'Enter') && PC.selectedNotes().length === 1))) { e.preventDefault(); PC.guardLocked(); return; }
     if (k === 'Enter') {
       const ns = PC.selectedNotes();
       if (ns.length === 1) { e.preventDefault(); PC.startEdit(ns[0].id, { selectAll: false }); }
@@ -1595,7 +1787,7 @@ window.PC = window.PC || {};
     e.preventDefault();
     e.clipboardData.setData('text/plain', c.text);
     try { e.clipboardData.setData('web application/x-plot-canvas', c.json); } catch (_) { /* not supported */ }
-    if (cut) PC.deleteSelection();
+    if (cut && !PC.isLocked()) PC.deleteSelection();
   }
   function onPaste(e) {
     if (st().editing) {
@@ -1610,12 +1802,14 @@ window.PC = window.PC || {};
     const dt = e.clipboardData;
     for (const item of dt.items) {
       if (item.kind === 'file' && item.type.startsWith('image/')) {
+        if (PC.guardLocked()) return;
         readAsDataUrl(item.getAsFile()).then((u) => PC.addImageNote(u));
         return;
       }
     }
     const text = dt.getData('text/plain');
-    if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json); return; }
+    if (PC.guardLocked()) return;
+    if (PC.clip && text === PC.clip.text) { PC.pasteClip(PC.clip.json, PC.lastPointer && PC.lastPointer.inside ? PC.pastePoint() : null); return; }
     PC.pasteText(text);
   }
 
@@ -1687,7 +1881,7 @@ window.PC = window.PC || {};
       return `<li${dis} data-i="${it._i}"><span>${it.check ? '✓ ' : ''}${PC.esc(it.label)}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</li>`;
     }).join('') + '</ul>';
   }
-  function showMenu(items, x, y) {
+  function showMenu(items, x, y, keepFocus) {
     const flat = [];
     const index = (arr) => arr.forEach((it) => { if (it === '-') return; if (it.sub) index(it.sub); else { it._i = flat.length; flat.push(it); } });
     index(items);
@@ -1698,6 +1892,7 @@ window.PC = window.PC || {};
     m.style.left = Math.min(x, window.innerWidth - w - 8) + 'px';
     m.style.top = Math.min(y, window.innerHeight - h - 8) + 'px';
     m.classList.toggle('flip', x + w + 200 > window.innerWidth);
+    m.onmousedown = keepFocus ? (ev) => ev.preventDefault() : null;
     m.onclick = (ev) => {
       const li = ev.target.closest('li[data-i]');
       if (!li || li.classList.contains('disabled')) return;
@@ -1707,9 +1902,30 @@ window.PC = window.PC || {};
   }
   function onContextMenu(e) {
     e.preventDefault();
-    if (st().editing) PC.endEdit();
     const t = e.target;
     const p = PC.toWorld(e.clientX, e.clientY);
+    if (st().editing) {
+      const ed = t.closest('.note, .bgshape');
+      if (ed && ed.dataset.id === st().editing) {
+        const hasSel = !window.getSelection().isCollapsed;
+        showMenu([
+          { label: 'Add link…', key: 'Ctrl+K', disabled: !PC.getNote(st().editing), action: PC.addLink },
+          { label: 'Remove link', disabled: !PC.selectionInLink(), action: PC.removeLink },
+          '-',
+          { label: 'Cut', key: 'Ctrl+X', disabled: !hasSel, action: () => document.execCommand('cut') },
+          { label: 'Copy', key: 'Ctrl+C', disabled: !hasSel, action: () => document.execCommand('copy') },
+          { label: 'Paste', key: 'Ctrl+V', action: () => navigator.clipboard.readText().then((x) => document.execCommand('insertText', false, x)).catch(() => PC.toast('Press Ctrl+V to paste.')) },
+          '-',
+          { label: 'Bold', key: 'Ctrl+B', action: () => document.execCommand('bold') },
+          { label: 'Italic', key: 'Ctrl+I', action: () => document.execCommand('italic') },
+          { label: 'Underline', key: 'Ctrl+U', action: () => document.execCommand('underline') },
+          '-',
+          { label: 'Finish editing', key: 'Esc', action: PC.endEdit },
+        ], e.clientX, e.clientY, true);
+        return;
+      }
+      PC.endEdit();
+    }
     const linkId = t.dataset && t.dataset.link;
     const itemEl = t.closest('.note, .bgshape');
     if (linkId && !st().selLinks.has(linkId)) { st().sel.clear(); st().selLinks = new Set([linkId]); }
@@ -1729,8 +1945,9 @@ window.PC = window.PC || {};
       '-',
       { label: 'Edit text', key: 'Enter', disabled: n !== 1 && shapes.length !== 1, action: () => PC.startEdit((notes[0] || shapes[0]).id) },
       { label: 'Delete', key: 'Del', disabled: !any, action: PC.deleteSelection },
-      { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copySelection() },
-      { label: 'Paste', key: 'Ctrl+V', disabled: !PC.clip, action: () => PC.pasteClip(PC.clip.json, p) },
+      { label: 'Cut', key: 'Ctrl+X', disabled: !n && !shapes.length, action: () => PC.copyToSystem(true) },
+      { label: 'Copy', key: 'Ctrl+C', disabled: !n && !shapes.length, action: () => PC.copyToSystem(false) },
+      { label: 'Paste here', key: 'Ctrl+V', action: () => PC.pasteFromSystem(p) },
       { label: 'Duplicate', key: 'Ctrl+D', disabled: !n && !shapes.length, action: PC.duplicate },
       '-',
       { label: 'Make into', disabled: !textNotes.length, sub: [
@@ -1779,6 +1996,7 @@ window.PC = window.PC || {};
       { label: 'Bring to front', disabled: !n && !shapes.length, action: () => PC.zOrder(true) },
       { label: 'Send to back', disabled: !n && !shapes.length, action: () => PC.zOrder(false) },
     ];
+    items.push('-', { label: PC.isLocked() ? 'Unlock board' : 'Lock board', key: 'Ctrl+Shift+L', action: PC.toggleLock });
     if (shapes.length) items.push({ label: 'Magnetic (notes move with shape)', check: shapes[0].magnetic !== false, action: () => PC.setShapeProps({ magnetic: shapes[0].magnetic === false }) });
     showMenu(items, e.clientX, e.clientY);
   }
@@ -1900,8 +2118,9 @@ window.PC = window.PC || {};
   }
   /** Extra HTML shown on the board above/below a typed note's text. */
   function decor(n) {
-    if (!KINDS[n.kind]) return { tag: '', details: '' };
-    const tag = `<div class="kind-tag" style="background:${kindColor(n)}">${PC.esc(tagText(n))}</div>`;
+    const badge = n.arcPos > 0 ? `<span class="arc-pos" title="Place ${n.arcPos} on the story arc">${n.arcPos}</span>` : '';
+    if (!KINDS[n.kind]) return { tag: badge, details: '' };
+    const tag = badge + `<div class="kind-tag" style="background:${kindColor(n)}">${PC.esc(tagText(n))}</div>`;
     let details = '';
     if (n.showDetails) {
       const skip = { role: 1, beat: 1, act: 1, chapter: 1 };
@@ -1922,7 +2141,9 @@ window.PC = window.PC || {};
         n.fields = n.fields || {};
         if (!n.style || !Object.keys(n.style).length || n.autoStyle) { n.style = Object.assign({}, KINDS[kind].style); n.autoStyle = true; }
         restyleBeat(n);
+        if (kind === 'beat' && !(n.arcPos > 0)) n.arcPos = 1e6; // goes to the end of the arc
       }
+      compactArc();
     });
   }
   function restyleBeat(n) {
@@ -1959,6 +2180,7 @@ window.PC = window.PC || {};
     const snap = PC.snapshot();
     const n = PC.addNote(p.x - 40 + Math.random() * 40, p.y - 20 + Math.random() * 40, { style: KINDS[kind].style });
     n.kind = kind; n.autoStyle = true; n.fields = {};
+    if (kind === 'beat') { n.arcPos = 1e6; compactArc(); }
     if (preset) { n.fields.beat = preset; if (BEATS[preset]) n.fields.tension = String(BEATS[preset][1]); restyleBeat(n); }
     st().sel = new Set([n.id]); st().selLinks.clear();
     PC.render();
@@ -1970,6 +2192,9 @@ window.PC = window.PC || {};
   function panelHtml(n) {
     const kinds = [['', 'Plain note'], ['character', 'Character'], ['beat', 'Plot beat'], ['scene', 'Scene']];
     let h = `<h3>Story</h3><label class="row">Type <select id="kKind">${kinds.map(([v, l]) => `<option value="${v}"${(n.kind || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    const k = arcCount() + (n.arcPos > 0 ? 0 : 1);
+    h += `<div class="row arcrow">Story arc place <span><input type="number" id="kArc" min="1" max="${k}" placeholder="none"> <small>of ${k}</small></span></div>`;
+    if (n.arcPos > 0) h += `<button id="kArcOff" class="linkish">Take it off the arc</button>`;
     if (!KINDS[n.kind]) return h + '<p class="tip">Make this note a character, plot beat or scene to give it details.</p>';
     for (const f of fieldsFor(n.kind)) {
       const id = 'kf-' + f.key;
@@ -1992,9 +2217,11 @@ window.PC = window.PC || {};
     const n = notes.length === 1 && !PC.selectedShapes().length ? notes[0] : null;
     box.hidden = !n;
     if (!n) { panelSig = ''; return; }
-    const sig = n.id + '|' + (n.kind || '') + '|' + fieldsFor(n.kind).map((f) => f.key).join(',');
+    const sig = n.id + '|' + (n.kind || '') + '|' + fieldsFor(n.kind).map((f) => f.key).join(',') + '|' + (n.arcPos > 0) + arcCount();
     if (sig !== panelSig) { box.innerHTML = panelHtml(n); panelSig = sig; }
     box.querySelectorAll('[data-field]').forEach((el) => { if (document.activeElement !== el) el.value = F(n, el.dataset.field); });
+    const arc = box.querySelector('#kArc');
+    if (arc && document.activeElement !== arc) arc.value = n.arcPos > 0 ? n.arcPos : '';
     const show = box.querySelector('#kShow');
     if (show) show.checked = !!n.showDetails;
   }
@@ -2005,6 +2232,7 @@ window.PC = window.PC || {};
       const n = cur();
       if (!n) return;
       if (e.target.id === 'kKind') setKind([n.id], e.target.value);
+      else if (e.target.id === 'kArc') placeAt(n.id, e.target.value === '' ? null : parseInt(e.target.value, 10));
       else if (e.target.id === 'kShow') PC.change(() => { n.showDetails = e.target.checked; });
       else if (e.target.dataset.field) {
         let v = e.target.value.trim();
@@ -2018,6 +2246,7 @@ window.PC = window.PC || {};
     box.addEventListener('click', (e) => {
       const n = cur();
       if (!n) return;
+      if (e.target.id === 'kArcOff') { placeAt(n.id, null); return; }
       if (e.target.id === 'kAddField') {
         const label = prompt(`Name of the new field (it is added to every ${KINDS[n.kind].label.toLowerCase()} on this board):`);
         if (label && label.trim()) addCustomField(n.kind, label.trim());
@@ -2044,18 +2273,48 @@ window.PC = window.PC || {};
     return set;
   }
 
-  // ---------- story arc view ----------
-  function arcOrder() {
-    const beats = doc().notes.filter((n) => n.kind === 'beat');
-    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
-    return beats.sort((a, b) => {
-      const aa = num(F(a, 'act')), ab = num(F(b, 'act'));
-      if (aa != null && ab != null && aa !== ab) return aa - ab;
-      const ca = num(F(a, 'chapter')), cb = num(F(b, 'chapter'));
-      if (ca != null && cb != null && ca !== cb) return ca - cb;
-      return a.x - b.x || a.y - b.y;
+  // ---------- story arc positions ----------
+  // Any note can hold a place on the story arc (n.arcPos = 1, 2, 3…). Places are always kept
+  // numbered 1..k with no gaps; putting a note at a place moves the others along.
+  const placed = () => doc().notes.filter((n) => n.arcPos > 0).sort((a, b) => a.arcPos - b.arcPos || (a.x - b.x));
+  function compactArc(d) {
+    const list = (d || doc()).notes.filter((n) => n.arcPos > 0).sort((a, b) => a.arcPos - b.arcPos || (a.x - b.x));
+    let changed = false;
+    list.forEach((n, i) => { if (n.arcPos !== i + 1) { n.arcPos = i + 1; changed = true; } });
+    for (const n of (d || doc()).notes) if (n.arcPos != null && !(n.arcPos > 0)) { delete n.arcPos; changed = true; }
+    return changed;
+  }
+  /** Put a note at a place on the arc (1-based), or take it off with pos = null. Others renumber. */
+  function placeAt(id, pos) {
+    PC.change(() => {
+      const list = placed().filter((n) => n.id !== id);
+      const n = PC.getNote(id);
+      if (!n) return;
+      if (pos == null || pos === '' || !(pos > 0)) delete n.arcPos;
+      else list.splice(PC.clamp(Math.round(pos), 1, list.length + 1) - 1, 0, n);
+      list.forEach((m, i) => { m.arcPos = i + 1; });
+      if (n.arcPos > 0 && !list.includes(n)) delete n.arcPos;
     });
   }
+  const arcCount = () => placed().length;
+  /** Older boards: give existing plot beats places in their old order (act, chapter, board position). */
+  function migrateArc(d) {
+    if (d.arcMigrated) return;
+    d.arcMigrated = true;
+    if (d.notes.some((n) => n.arcPos > 0)) return;
+    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+    const G = (n, k) => ((n.fields || {})[k] || '').toString().trim();
+    d.notes.filter((n) => n.kind === 'beat').sort((a, b) => {
+      const aa = num(G(a, 'act')), ab = num(G(b, 'act'));
+      if (aa != null && ab != null && aa !== ab) return aa - ab;
+      const ca = num(G(a, 'chapter')), cb = num(G(b, 'chapter'));
+      if (ca != null && cb != null && ca !== cb) return ca - cb;
+      return a.x - b.x || a.y - b.y;
+    }).forEach((n, i) => { n.arcPos = i + 1; });
+  }
+
+  // ---------- story arc view ----------
+  const arcOrder = placed;
   function smoothPath(pts) {
     if (!pts.length) return '';
     let d = `M${pts[0].x},${pts[0].y}`;
@@ -2068,11 +2327,13 @@ window.PC = window.PC || {};
     return d;
   }
   let arcDrag = null;
+  let arcGeom = null;
   function drawArc() {
     const view = PC.$('#arcView');
     const svg = view.querySelector('svg');
     const beats = arcOrder();
-    const W = Math.max(view.clientWidth, 120 * beats.length + 120), H = view.clientHeight - 54;
+    const scroll = view.querySelector('.arc-scroll');
+    const W = Math.max(scroll.clientWidth, 120 * beats.length + 160), H = scroll.clientHeight - 4;
     svg.setAttribute('width', W); svg.setAttribute('height', H);
     const top = 50, bottom = H - 110, left = 70, right = W - 130;
     const yOf = (t) => bottom - ((t - 1) / 9) * (bottom - top);
@@ -2081,11 +2342,15 @@ window.PC = window.PC || {};
       const t = parseFloat(F(n, 'tension'));
       return { n, x: Math.round(beats.length > 1 ? left + i * step : (left + right) / 2), y: Math.round(yOf(isNaN(t) ? 5 : PC.clamp(t, 1, 10))), unset: isNaN(t) };
     });
+    // while dragging sideways, show the dot following the pointer
+    if (arcDrag && arcDrag.mode === 'x' && arcDrag.px != null) {
+      const p = pts.find((q) => q.n.id === arcDrag.id);
+      if (p) p.x = Math.round(arcDrag.px);
+    }
     let s = '';
-    // grid
     for (let t = 1; t <= 10; t++) s += `<line x1="${left - 20}" x2="${right + 20}" y1="${yOf(t)}" y2="${yOf(t)}" class="grid${t % 5 === 0 ? ' major' : ''}"/><text x="${left - 30}" y="${yOf(t) + 4}" class="axis">${t}</text>`;
     s += `<text x="16" y="${(top + bottom) / 2}" class="axis-title" transform="rotate(-90 16 ${(top + bottom) / 2})">Tension</text>`;
-    // act bands
+    // act bands, where neighbouring notes share an act
     let i = 0;
     while (i < pts.length) {
       const act = F(pts[i].n, 'act');
@@ -2093,26 +2358,43 @@ window.PC = window.PC || {};
       while (j + 1 < pts.length && F(pts[j + 1].n, 'act') === act) j++;
       if (act) {
         const x1 = (i === 0 ? left - 30 : (pts[i - 1].x + pts[i].x) / 2), x2 = (j === pts.length - 1 ? right + 30 : (pts[j].x + pts[j + 1].x) / 2);
-        s += `<rect x="${x1}" y="${top - 30}" width="${x2 - x1}" height="${bottom - top + 40}" class="act act${act.replace(/\W/g, '')}"/><text x="${x1 + 8}" y="${top - 14}" class="act-label">Act ${PC.esc(act)}</text>`;
+        s += `<rect x="${x1}" y="${top - 30}" width="${Math.max(0, x2 - x1)}" height="${bottom - top + 40}" class="act act${act.replace(/\W/g, '')}"/><text x="${x1 + 8}" y="${top - 14}" class="act-label">Act ${PC.esc(act)}</text>`;
       }
       i = j + 1;
     }
-    s += `<path d="${smoothPath(pts)}" class="arc-line"/>`;
+    const linePts = arcDrag && arcDrag.mode === 'x' ? [...pts].sort((a, b) => a.x - b.x) : pts;
+    s += `<path d="${smoothPath(linePts)}" class="arc-line"/>`;
     for (const p of pts) {
       const c = kindColor(p.n);
       const name = title(p.n);
       const short = name.length > 22 ? name.slice(0, 21) + '…' : name;
-      s += `<g class="beat" data-id="${p.n.id}">
+      const typeLabel = p.n.kind === 'beat' ? (F(p.n, 'beat') || 'Beat') : KINDS[p.n.kind] ? (p.n.kind === 'character' ? F(p.n, 'role') || 'Character' : KINDS[p.n.kind].label) : '';
+      s += `<g class="beat${arcDrag && arcDrag.id === p.n.id ? ' dragging' : ''}" data-id="${p.n.id}">
         <line x1="${p.x}" x2="${p.x}" y1="${p.y}" y2="${bottom + 8}" class="stem"/>
-        <circle cx="${p.x}" cy="${p.y}" r="9" fill="${p.unset ? '#fff' : c}" stroke="${c}" stroke-width="3"><title>${PC.esc(name)}\n${PC.esc(F(p.n, 'summary'))}\nDrag up or down to set tension. Click to find it on the board.</title></circle>
-        <text x="${p.x}" y="${p.y - 16}" class="beat-type" fill="${c}">${PC.esc(F(p.n, 'beat') || 'Beat')}</text>
-        <text x="${p.x}" y="${bottom + 26}" class="beat-name" transform="rotate(28 ${p.x} ${bottom + 26})">${PC.esc(short)}</text>
+        <circle cx="${p.x}" cy="${p.y}" r="9" fill="${p.unset ? '#fff' : c}" stroke="${c}" stroke-width="3"><title>${p.n.arcPos}. ${PC.esc(name)}\n${PC.esc(F(p.n, 'summary'))}\nDrag up or down for tension, left or right to move it along the arc. Click to find it on the board.</title></circle>
+        ${typeLabel ? `<text x="${p.x}" y="${p.y - 16}" class="beat-type" fill="${c}">${PC.esc(typeLabel)}</text>` : ''}
+        <text x="${p.x}" y="${bottom + 24}" class="beat-pos">${p.n.arcPos}</text>
+        <text x="${p.x}" y="${bottom + 40}" class="beat-name" transform="rotate(28 ${p.x} ${bottom + 40})">${PC.esc(short)}</text>
       </g>`;
     }
     svg.innerHTML = s;
+    arcGeom = { left, step, n: pts.length, bottom, top };
     view.querySelector('.arc-empty').hidden = beats.length > 0;
     view._yToT = (y) => PC.clamp(Math.round(1 + ((bottom - y) / (bottom - top)) * 9), 1, 10);
+    drawTray();
   }
+
+  /** The tray under the arc: every note that has no place yet. */
+  function drawTray() {
+    const tray = PC.$('#arcTray');
+    const filter = PC.$('#arcFilter').value;
+    const notes = doc().notes.filter((n) => !(n.arcPos > 0) && !n.img && (filter === 'all' || (filter === 'story' ? !!n.kind : n.kind === filter)));
+    const k = arcCount();
+    tray.innerHTML = notes.length
+      ? notes.map((n) => `<div class="chip" data-id="${n.id}" style="border-color:${KINDS[n.kind] ? kindColor(n) : '#c9c2b2'}" title="Click to choose its place, or drag it onto the arc">${PC.esc(title(n).slice(0, 40))}<button data-place="${n.id}" title="Put it at the end (place ${k + 1})">+</button></div>`).join('')
+      : '<span class="tray-empty">Every note here has a place on the arc.</span>';
+  }
+
   function openArc() {
     if (st().editing) PC.endEdit();
     PC.$('#arcView').hidden = false;
@@ -2123,31 +2405,81 @@ window.PC = window.PC || {};
     PC.$('#arcView').hidden = true;
     document.body.classList.remove('arc-open');
   }
+  /** Which place (1..n+1) an x position on the arc falls on. */
+  function slotAt(x, count) {
+    if (!arcGeom) return count + 1;
+    if (count <= 1 || !arcGeom.step) return x < arcGeom.left + 20 ? 1 : count + 1;
+    return PC.clamp(Math.round((x - arcGeom.left) / arcGeom.step) + 1, 1, count + 1);
+  }
+  function askPlace(id) {
+    const k = arcCount();
+    const v = prompt(`Place on the story arc (1 to ${k + 1}). Notes from that place onward move along one.`, String(k + 1));
+    if (v == null || v.trim() === '') return;
+    const pos = parseInt(v, 10);
+    if (pos > 0) placeAt(id, pos);
+  }
   function initArc() {
     const view = PC.$('#arcView');
     view.querySelector('[data-arc-close]').addEventListener('click', closeArc);
+    PC.$('#arcFilter').addEventListener('change', drawTray);
     const svg = view.querySelector('svg');
     svg.addEventListener('pointerdown', (e) => {
       const g = e.target.closest('.beat');
       if (!g) return;
       e.preventDefault();
-      arcDrag = { id: g.dataset.id, y0: e.clientY, moved: false, snap: PC.snapshot() };
+      arcDrag = { id: g.dataset.id, x0: e.clientX, y0: e.clientY, mode: null, snap: PC.snapshot() };
+    });
+    PC.$('#arcTray').addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('[data-place]');
+      if (b) { e.preventDefault(); if (!PC.guardLocked()) placeAt(b.dataset.place, arcCount() + 1); return; }
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      e.preventDefault();
+      arcDrag = { id: chip.dataset.id, x0: e.clientX, y0: e.clientY, mode: null, fromTray: true, chip };
     });
     window.addEventListener('pointermove', (e) => {
       if (!arcDrag) return;
-      if (Math.abs(e.clientY - arcDrag.y0) < 3 && !arcDrag.moved) return;
-      arcDrag.moved = true;
+      const dx = e.clientX - arcDrag.x0, dy = e.clientY - arcDrag.y0;
+      if (!arcDrag.mode) {
+        if (Math.hypot(dx, dy) < 4) return;
+        if (PC.isLocked()) { arcDrag = null; PC.guardLocked(); return; }
+        arcDrag.mode = arcDrag.fromTray ? 'tray' : Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        if (arcDrag.chip) arcDrag.chip.classList.add('dragging');
+      }
       const r = svg.getBoundingClientRect();
-      const n = PC.getNote(arcDrag.id);
-      n.fields = n.fields || {};
-      n.fields.tension = String(view._yToT(e.clientY - r.top));
-      drawArc();
+      if (arcDrag.mode === 'y') {
+        const n = PC.getNote(arcDrag.id);
+        n.fields = n.fields || {};
+        n.fields.tension = String(view._yToT(e.clientY - r.top));
+        drawArc();
+      } else if (arcDrag.mode === 'x') {
+        arcDrag.px = e.clientX - r.left;
+        drawArc();
+      } else if (arcDrag.mode === 'tray') {
+        const over = e.clientY < r.bottom && e.clientY > r.top;
+        svg.classList.toggle('drop-here', over);
+      }
     });
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointerup', (e) => {
       if (!arcDrag) return;
       const d = arcDrag;
       arcDrag = null;
-      if (d.moved) { PC.pushUndo(d.snap); PC.afterChange(); drawArc(); return; }
+      svg.classList.remove('drop-here');
+      if (d.chip) d.chip.classList.remove('dragging');
+      const r = svg.getBoundingClientRect();
+      if (d.mode === 'y') { PC.pushUndo(d.snap); PC.afterChange(); drawArc(); return; }
+      if (d.mode === 'x') {
+        const count = arcCount();
+        const pos = arcGeom && arcGeom.step ? PC.clamp(Math.round((e.clientX - r.left - arcGeom.left) / arcGeom.step) + 1, 1, count) : 1;
+        placeAt(d.id, pos);
+        drawArc();
+        return;
+      }
+      if (d.mode === 'tray') {
+        if (e.clientY < r.bottom && e.clientY > r.top) { placeAt(d.id, slotAt(e.clientX - r.left, arcCount())); drawArc(); }
+        return;
+      }
+      if (d.fromTray) { if (!PC.guardLocked()) askPlace(d.id); return; }
       closeArc();
       st().sel = new Set([d.id]); st().selLinks.clear();
       PC.render();
@@ -2176,10 +2508,11 @@ window.PC = window.PC || {};
     }
     const beats = arcOrder();
     if (beats.length) {
-      out += `\n## Plot\n`;
+      out += `\n## Plot (story arc order)\n`;
       beats.forEach((n, i) => {
         const meta = [F(n, 'act') && 'Act ' + F(n, 'act'), F(n, 'chapter') && 'Chapter ' + F(n, 'chapter'), F(n, 'tension') && 'tension ' + F(n, 'tension')].filter(Boolean).join(', ');
-        out += `\n### ${i + 1}. ${F(n, 'beat') || 'Beat'}: ${title(n)}${meta ? ` (${meta})` : ''}\n\n` + block(n);
+        const label = n.kind === 'beat' ? `${F(n, 'beat') || 'Beat'}: ` : '';
+        out += `\n### ${i + 1}. ${label}${title(n)}${meta ? ` (${meta})` : ''}\n\n` + (KINDS[n.kind] ? block(n) : (PC.htmlToText(n.html).trim().split('\n').slice(1).join('\n').trim() + '\n'));
       });
     }
     const scenes = notes.filter((n) => n.kind === 'scene').sort((a, b) => (parseFloat(F(a, 'chapter')) || 999) - (parseFloat(F(b, 'chapter')) || 999) || a.x - b.x);
@@ -2209,7 +2542,7 @@ window.PC = window.PC || {};
 
   PC.Story = {
     KINDS, BEATS, ROLE_COLORS, fieldsFor, decor, setKind, newTypedNote, focusOn, focusSet, fieldText, title,
-    initPanel, syncPanel, initArc, openArc, closeArc, drawArc, exportBible,
+    initPanel, syncPanel, initArc, placeAt, compactArc, migrateArc, openArc, closeArc, drawArc, exportBible,
   };
 })(window.PC);
 </script>
@@ -2234,6 +2567,7 @@ window.PC = window.PC || {};
       <button data-align="center" title="Centre">≡</button>
       <button data-align="right" title="Align right">⯈</button>
     </div>
+    <div class="row"><button data-cmd="addLink" class="wide" title="While typing in a note, select words and click this (or press Ctrl+K)">🔗 Add link to selected words…</button></div>
     <label class="row">Size <input type="number" id="fFontSize" min="6" max="120" step="1"></label>
     <label class="row">Text colour <input type="color" id="fColor"></label>
     <div class="row">Fill <span class="swatches" id="fFillSw"></span><input type="color" id="fFill" title="Custom fill colour"></div>
@@ -2274,6 +2608,7 @@ window.PC = window.PC || {};
     <h3>Note styles</h3>
     <div id="styleList" class="stylelist"></div>
     <button id="saveStyle" class="wide">Save this note's look as a style…</button>
+    <div class="row two"><button data-cmd="exportStyles" title="Save your styles to a file you can import into other boards">Export styles…</button><button data-cmd="importStyles" title="Bring in styles from a styles file or another board">Import styles…</button></div>
   </section>
 
   <section class="sec" data-show="always">
@@ -2409,6 +2744,33 @@ window.PC = window.PC || {};
     setVal('dSnap', d.snap);
   }
 
+  function exportStyles() {
+    const data = { format: 'plot-canvas-styles', version: 1, styles: st().doc.styles };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    a.download = 'My note styles.pcstyles';
+    document.body.appendChild(a); a.click(); a.remove();
+    PC.toast(`Exported ${data.styles.length} styles. Use Import styles in another board to bring them in.`);
+  }
+  async function importStyles(file) {
+    let list;
+    try {
+      const d = JSON.parse(await file.text());
+      list = Array.isArray(d.styles) ? d.styles : null;
+    } catch (_) { list = null; }
+    if (!list || !list.length) { alert('No note styles found in that file. Choose a .pcstyles file or a .pcanvas board.'); return; }
+    let added = 0, replaced = 0;
+    PC.change(() => {
+      for (const s of list) {
+        if (!s || !s.name || typeof s.style !== 'object') continue;
+        const same = st().doc.styles.find((x) => x.name.toLowerCase() === String(s.name).toLowerCase());
+        if (same) { same.style = Object.assign({}, s.style); replaced++; }
+        else { st().doc.styles.push({ id: PC.uid(), name: String(s.name), style: Object.assign({}, s.style) }); added++; }
+      }
+    });
+    if (!PC.isLocked()) PC.toast(`Imported styles: ${added} new, ${replaced} updated.`);
+  }
+
   function focusLinkLabel() {
     if (!st().inspectorOpen) PC.toggleInspector(true);
     const i = $('lLabel');
@@ -2416,7 +2778,7 @@ window.PC = window.PC || {};
     i.select();
   }
 
-  PC.Inspector = { init, sync, focusLinkLabel };
+  PC.Inspector = { init, sync, focusLinkLabel, exportStyles, importStyles };
 })(window.PC);
 </script>
 <script>
@@ -2768,7 +3130,18 @@ window.PC = window.PC || {};
     PC.$('[data-cmd="toggleInspector"]').classList.toggle('on', open);
   };
 
+  PC.toggleLock = function () {
+    if (PC.state.editing) PC.endEdit();
+    const lock = !PC.isLocked();
+    PC.change(() => { PC.state.doc.settings.locked = lock; }, { evenIfLocked: true });
+    PC.toast(lock ? 'Board locked. Nothing can be moved, edited or deleted until you unlock it.' : 'Board unlocked.');
+  };
+
   const commands = {
+    toggleLock: () => PC.toggleLock(),
+    exportStyles: () => PC.Inspector.exportStyles(),
+    importStyles: () => PC.$('#stylesInput').click(),
+    addLink: () => PC.addLink(),
     new: () => PC.IO.newBoard(),
     open: () => PC.IO.open(),
     save: () => PC.IO.save(),
@@ -2823,6 +3196,9 @@ window.PC = window.PC || {};
     document.addEventListener('click', () => document.querySelectorAll('.dropdown.open').forEach((d) => d.classList.remove('open')));
 
     PC.$('#zoomSlider').addEventListener('input', (e) => PC.setZoom(+e.target.value / 100));
+    PC.$('#stylesInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.Inspector.importStyles(f); e.target.value = ''; });
+    // keep the words selected in a note when the Add link button is pressed
+    document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-cmd="addLink"]')) e.preventDefault(); });
     PC.$('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.IO.openFile(f); e.target.value = ''; });
 
     PC.$('#beatMenu').innerHTML = Object.keys(PC.Story.BEATS).map((b) => `<button data-beat="${PC.esc(b)}"><i style="background:${PC.Story.BEATS[b][0]}"></i>${PC.esc(b)}</button>`).join('');

@@ -9,7 +9,18 @@
     PC.$('[data-cmd="toggleInspector"]').classList.toggle('on', open);
   };
 
+  PC.toggleLock = function () {
+    if (PC.state.editing) PC.endEdit();
+    const lock = !PC.isLocked();
+    PC.change(() => { PC.state.doc.settings.locked = lock; }, { evenIfLocked: true });
+    PC.toast(lock ? 'Board locked. Nothing can be moved, edited or deleted until you unlock it.' : 'Board unlocked.');
+  };
+
   const commands = {
+    toggleLock: () => PC.toggleLock(),
+    exportStyles: () => PC.Inspector.exportStyles(),
+    importStyles: () => PC.$('#stylesInput').click(),
+    addLink: () => PC.addLink(),
     new: () => PC.IO.newBoard(),
     open: () => PC.IO.open(),
     save: () => PC.IO.save(),
@@ -64,6 +75,9 @@
     document.addEventListener('click', () => document.querySelectorAll('.dropdown.open').forEach((d) => d.classList.remove('open')));
 
     PC.$('#zoomSlider').addEventListener('input', (e) => PC.setZoom(+e.target.value / 100));
+    PC.$('#stylesInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.Inspector.importStyles(f); e.target.value = ''; });
+    // keep the words selected in a note when the Add link button is pressed
+    document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-cmd="addLink"]')) e.preventDefault(); });
     PC.$('#fileInput').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) PC.IO.openFile(f); e.target.value = ''; });
 
     PC.$('#beatMenu').innerHTML = Object.keys(PC.Story.BEATS).map((b) => `<button data-beat="${PC.esc(b)}"><i style="background:${PC.Story.BEATS[b][0]}"></i>${PC.esc(b)}</button>`).join('');

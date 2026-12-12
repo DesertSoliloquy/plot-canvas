@@ -26,6 +26,7 @@
 .note.image{padding:3px}
 .note.image img{display:block;width:100%;height:auto;pointer-events:none;border-radius:3px}
 .note .caption{font-size:.9em;margin-top:3px}
+.note a{color:#1d5fa8;text-decoration:underline;cursor:pointer}
 .bgshape{position:absolute;box-sizing:border-box}
 .bgshape .label{position:absolute;left:12px;top:7px;right:12px;font-size:14px;font-weight:600;color:#5b5444;outline:none;white-space:pre-wrap;min-height:1.2em}
 .link-line{fill:none;stroke:#3d3d3d;stroke-width:1.3}
@@ -35,6 +36,7 @@
 .details{margin-top:4px;padding-top:4px;border-top:1px solid rgba(0,0,0,.15);font-size:.82em;font-weight:400;font-style:normal;text-decoration:none;line-height:1.35;white-space:pre-wrap}
 .details span{font-weight:600}
 .note.kind-character.autow,.note.kind-beat.autow,.note.kind-scene.autow{min-width:110px}
+.arc-pos{position:absolute;left:-9px;top:-9px;z-index:2;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#23272b;color:#fff;font-size:10px;font-weight:700;font-style:normal;line-height:18px;text-align:center;text-decoration:none}
 .note.unfocused,.bgshape.unfocused{opacity:.15}
 .link-line.unfocused,.link-label.unfocused{opacity:.12}
 .link-label{font-size:11px;font-style:italic;fill:#3d3d3d;paint-order:stroke;stroke:var(--pc-bg,#fbf8f1);stroke-width:4px;stroke-linejoin:round}
@@ -73,6 +75,7 @@
   <div class="group">
     <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
     <button data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+    <button data-cmd="toggleLock">Lock</button>
   </div>
   <div class="group">
     <button data-cmd="addNote" title="New note in the middle of the view (N)">+ Note</button>
@@ -118,11 +121,18 @@
   <div id="arcView" hidden>
     <div class="arc-head">
       <h2>Story arc</h2>
-      <span class="arc-help">Beats run left to right by act, then chapter, then their place on the board. Drag a dot up or down to change its tension. Click a dot to find it on the board.</span>
+      <span class="arc-help">Drag a dot up or down to change its tension, or left and right to change its place. Click a dot to find it on the board.</span>
       <button data-arc-close>Back to board</button>
     </div>
     <div class="arc-scroll"><svg xmlns="http://www.w3.org/2000/svg"></svg></div>
-    <p class="arc-empty">No plot beats yet. Use <b>+ Story</b> to add one, or right-click a note and choose <b>Make into &gt; Plot beat</b>.</p>
+    <p class="arc-empty">Nothing on the arc yet. Drag a note up from the tray below, click <b>+</b> on it, or give a note a place in the Format panel.</p>
+    <div class="arc-tray-wrap">
+      <div class="arc-tray-head">Not on the arc yet
+        <select id="arcFilter" title="Which notes to list"><option value="all">All notes</option><option value="story">Characters, beats and scenes</option><option value="beat">Plot beats</option><option value="scene">Scenes</option><option value="character">Characters</option></select>
+        <span class="muted">Drag a note onto the arc to place it, click it to type a place number, or click + to add it at the end.</span>
+      </div>
+      <div id="arcTray"></div>
+    </div>
   </div>
 </main>
 
@@ -143,6 +153,7 @@
 <div id="ctxmenu" hidden></div>
 <div id="printArea"></div>
 <input type="file" id="fileInput" accept=".pcanvas,.json" hidden>
+<input type="file" id="stylesInput" accept=".pcstyles,.pcanvas,.json" hidden>
 
 <dialog id="helpDialog">
   <h2>Plot Canvas: how it works</h2>
@@ -157,7 +168,8 @@
         <li><b>Ctrl+B / I / U</b> while typing: bold, italic, underline words</li>
         <li><b>Drag</b> the right edge of a selected note: set its width</li>
         <li><b>N</b>: new note in the middle of the view</li>
-        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board</li>
+        <li>Drop or paste <b>images</b> and <b>text files</b> onto the board. Right-click &gt; <b>Paste here</b> puts them under the pointer</li>
+        <li><b>Ctrl+K</b> while typing: link the selected words to a web page or file. Click a link to open it</li>
       </ul>
       <h3>Connecting</h3>
       <ul>
@@ -199,6 +211,7 @@
       <ul>
         <li><b>Ctrl+S</b> saves a <code>.pcanvas</code> file anywhere on your PC</li>
         <li>Your board is also kept in the browser between visits, so closing the tab loses nothing</li>
+        <li><b>Lock</b> (Ctrl+Shift+L) stops accidental moves, edits and deletions</li>
       </ul>
     </div>
   </div>
