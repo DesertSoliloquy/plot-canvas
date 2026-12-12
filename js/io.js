@@ -54,7 +54,11 @@
   PC.updateTitle = function () {
     const name = st().fileName;
     document.title = (st().dirty ? '• ' : '') + name + ' — Plot Canvas';
-    PC.$('#fileName').textContent = name + (st().dirty ? ' (unsaved)' : '');
+    const el = PC.$('#fileName');
+    el.textContent = name + (st().dirty ? ' (unsaved)' : '');
+    el.title = !canPick ? 'This browser downloads a new copy on each save. Use Chrome or Edge to save to the same file.'
+      : st().fileHandle ? `Save (Ctrl+S) writes to ${st().fileHandle.name}. Save as… makes a new file.`
+      : 'Not saved to a file yet. Save (Ctrl+S) asks where to put it.';
   };
 
   // ---------- save / open ----------
@@ -123,11 +127,19 @@
   async function save() {
     if (st().editing) PC.endEdit();
     const h = st().fileHandle;
-    if (h && canPick) {
+    if (!canPick) return downloadCopy();
+    if (!h) return saveAs(); // never saved to a file yet: ask where
+    {
+      let perm;
       try {
-        let perm = await h.queryPermission({ mode: 'readwrite' });
+        perm = await h.queryPermission({ mode: 'readwrite' });
         if (perm !== 'granted') perm = await h.requestPermission({ mode: 'readwrite' });
-        if (perm === 'granted') {
+      } catch (err) { perm = 'error'; console.warn(err); }
+      if (perm !== 'granted') {
+        alert(`Plot Canvas needs your permission to save to "${h.name}".\n\nClick Save again, and when the browser asks, choose "Save changes" or "Allow". Nothing has been saved yet.`);
+        return;
+      }
+      try {
           // Was the file changed somewhere else (another computer, through OneDrive) since we opened it?
           const onDisk = await h.getFile();
           if (st().fileStamp && onDisk.lastModified > st().fileStamp + 2000) {
@@ -137,11 +149,21 @@
           await writeHandle(h);
           markSaved(stripExt(h.name));
           return;
-        }
-      } catch (err) { console.warn(err); }
+      } catch (err) {
+        console.warn(err);
+        if (confirm(`Could not save to "${h.name}": ${err.message}\n\nIt may have been moved or renamed, or OneDrive may be busy with it. Try Save again in a moment.\n\nOK: save this board to a new file instead.\nCancel: don't save now.`)) return saveAs();
+      }
     }
-    return saveAs();
   }
+  function downloadCopy() {
+    download(new Blob([docJson()], { type: 'application/json' }), st().fileName + EXT);
+    markSaved(st().fileName);
+    if (!downloadWarned) {
+      downloadWarned = true;
+      alert('This browser can only download a copy of your board (to your Downloads folder), so each save makes a new file.\n\nTo save straight back to the same file, open PlotCanvas.html in Google Chrome or Microsoft Edge: right-click it in File Explorer > Open with > Google Chrome.');
+    }
+  }
+  let downloadWarned = false;
   async function saveAs() {
     if (st().editing) PC.endEdit();
     if (canPick) {
@@ -154,8 +176,7 @@
       } catch (err) { if (err.name !== 'AbortError') alert('Could not save: ' + err.message); }
       return;
     }
-    download(new Blob([docJson()], { type: 'application/json' }), st().fileName + EXT);
-    markSaved(st().fileName);
+    downloadCopy();
   }
 
   function okToDiscard() {
@@ -190,9 +211,11 @@
     }
     PC.$('#fileInput').click();
   }
-  async function openFile(f) {
+  /** A board dropped onto the page. With a handle (Chrome, Edge) Save writes back to that same file. */
+  async function openFile(f, handle) {
     if (!okToDiscard()) return;
-    load(await f.text(), f.name, null);
+    load(await f.text(), f.name, handle || null, f.lastModified);
+    if (handle) addRecent(handle);
   }
   function newBoard() {
     if (!okToDiscard()) return;

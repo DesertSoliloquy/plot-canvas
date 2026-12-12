@@ -351,13 +351,16 @@
     e.preventDefault();
     const at = PC.toWorld(e.clientX, e.clientY);
     const files = [...e.dataTransfer.files];
+    // keep a handle to a dropped board so Save can write back to it (Chrome, Edge)
+    const boardItem = [...e.dataTransfer.items].find((it) => it.kind === 'file' && /\.pcanvas$/i.test((it.getAsFile() || {}).name || ''));
+    const handleP = boardItem && boardItem.getAsFileSystemHandle ? boardItem.getAsFileSystemHandle().catch(() => null) : Promise.resolve(null);
     if (files.length) {
       let dx = 0;
       for (const f of files) {
         const pos = { x: at.x + dx, y: at.y + dx };
         dx += 30;
         if (f.type.startsWith('image/')) readAsDataUrl(f).then((u) => PC.addImageNote(u, pos));
-        else if (/\.(pcanvas)$/i.test(f.name)) PC.IO.openFile(f);
+        else if (/\.(pcanvas)$/i.test(f.name)) handleP.then((h) => PC.IO.openFile(f, h && h.kind === 'file' ? h : null));
         else if (/^text\//.test(f.type) || /\.(txt|md|markdown)$/i.test(f.name)) f.text().then((t) => PC.pasteText(t, pos));
         else alert(`Plot Canvas can't place "${f.name}" on the board. Images, text files and .pcanvas boards work.`);
       }
